@@ -2006,6 +2006,48 @@ it bases on `main` when its turn on the tree.rs line comes).
 In flight entries that cover several tickets or a whole wave, newest day
 first, in the order they were written within a day.
 
+### 2026-12-08: owner session outside Relay (todoz board and preview)
+
+Andreas worked directly with Claude (Opus 5.5, then Fable 5.2) in a plain
+session. No lead held the baton, and no ticket, worktree or reviewer was
+used. He tried each build and directed each change. He said "ship it" for
+the first two commits. There is no metrics line, because no ticket ran.
+
+On `main`:
+
+- `37e24dc` `feat(todo): bare todoz in a project shows every store`. Bare
+  `todoz` in a project shows its public, personal and (when `.notez/`
+  exists) scratch stores, one section each. A scope flag narrows the board
+  to one store. A quick add still writes to one store.
+- `cfe968a` `feat(tui): todoz preview card with rolled-up progress and
+  motion`. Pane 2 of the board is a card drawn from the board's rows, not
+  the markdown of the file on disk: scope chip, file bar, task meter, and
+  the todos as a tree that follows the board's folds. Progress rolls up:
+  a main task is the mean of its subtasks. New files `tui/todo_card.rs`
+  and `tui/preview_motion.rs` (highlight glide, reveal, bar tweens). The
+  list has one fold chevron for headers and parents, `+N` on a folded
+  parent, and a main task's progress in its bottom border.
+- `fix(todo): todoz in the vault is the global board and list`. The vault
+  is a git repository but no project. With no scope flag, `todoz` there
+  opens the global board, and a quick add goes to the global `TODO.md`.
+
+What this changes for queued tickets:
+
+- NZ-74 (#103): pane 2 no longer draws `TODO.md` as markdown. It draws the
+  card. The ticket's design question needs a new look first.
+- NZ-69 (#95): "pretty" is now the card. "plain" is still to build. The
+  card does not show free text of a `TODO.md`, so plain is the only view
+  of that text. `p` still shows and hides the pane.
+- NZ-83 (#112): `tui/todo.rs` grew by about 300 lines. The preview parts
+  (`PreviewKey`, `TodoPreview`, `card_view`, the draw block) and the two
+  new files belong in the split's `preview` module.
+- The snapshot `BOARD_ROWS_BEFORE_THE_MOVE` in `tui/todo_rows.rs` was
+  regenerated twice for the fold chevrons. Its diffs changed glyphs and
+  colours only, not wrapping.
+
+Checks at each commit: `cargo build --workspace && cargo test --workspace`
+green. Clippy for `notez-cli` stayed at 29 warnings.
+
 ### 2026-10-15
 
 2026-10-15 about 12:20 CEST (real `date` at the worktree step: see

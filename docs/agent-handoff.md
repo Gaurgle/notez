@@ -35,6 +35,9 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
+- 2026-12-08, outside Relay, owner session: `37e24dc`, `cfe968a` and a
+  vault fix are on `main` (log, day notes). Touches NZ-74, NZ-69, NZ-83:
+  read the comments on #103, #95, #112 before you run them.
 
 ## Open questions
 
