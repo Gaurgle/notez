@@ -125,6 +125,39 @@ fn continuation_prefix(items: &[Task], idx: usize, later: &[bool], has_visible_c
     prefix
 }
 
+/// A parent todo's fold mark on the board: a Nerd Font chevron, bolder
+/// than the tree's small triangles. Open points down, folded points right.
+pub(super) const FOLD_OPEN: &str = "\u{f078} ";
+pub(super) const FOLD_CLOSED: &str = "\u{f054} ";
+
+/// The fold mark of a section header or a parent todo as its own span,
+/// the same chevron at every level: lavender while open, bold peach while
+/// folded, so hidden rows catch the eye. Each level down is a shade darker,
+/// as the checkbox brackets: a header is the brightest, then a top-level
+/// todo, a subtask, a sub-subtask. `None` for a todo without subtasks.
+fn fold_mark(item: &Task) -> Option<Span<'static>> {
+    if !item.is_header && !item.has_subtasks {
+        return None;
+    }
+    let level = if item.is_header { 0 } else { usize::from(item.depth) + 1 };
+    let shade = |color| theme::mix(color, theme::BASE, [0.0, 0.15, 0.3, 0.45][level.min(3)]);
+    Some(if item.collapsed {
+        Span::styled(FOLD_CLOSED, Style::default().fg(shade(theme::PEACH)).add_modifier(Modifier::BOLD))
+    } else {
+        Span::styled(FOLD_OPEN, Style::default().fg(shade(theme::LAVENDER)))
+    })
+}
+
+/// The todos under the todo at `idx`, at any depth.
+pub(super) fn descendants(items: &[Task], idx: usize) -> &[Task] {
+    let depth = items[idx].depth;
+    let end = items[idx + 1..]
+        .iter()
+        .position(|t| t.is_header || t.depth <= depth)
+        .map_or(items.len(), |n| idx + 1 + n);
+    &items[idx + 1..end]
+}
+
 /// The extra columns a wrapped todo's continuation lines are indented past
 /// its text, so a wrap reads as a continuation.
 const WRAP_INDENT: usize = 2;
@@ -158,7 +191,26 @@ pub(super) fn rows(
         .enumerate()
         .map(|(pos, &idx)| {
             let item = &items[idx];
-            let branch = branch_prefix(items, idx, &later);
+            let mut branch = branch_prefix(items, idx, &later);
+            // A parent's fold mark is drawn apart from the dim tree lines.
+            let fold = fold_mark(item);
+            if fold.is_some() {
+                let g = &theme::TREE_GLYPHS;
+                let mark = match (item.is_header, item.collapsed) {
+                    (true, true) => g.section_closed,
+                    (true, false) => g.section_open,
+                    (false, true) => g.folder_closed,
+                    (false, false) => g.folder_open,
+                };
+                branch.truncate(branch.len() - mark.len());
+            }
+            // A folded parent counts the subtasks it hides.
+            let hidden = (fold.is_some() && item.collapsed && !item.is_header).then(|| {
+                Span::styled(
+                    format!(" +{}", descendants(items, idx).len()),
+                    Style::default().fg(theme::PEACH),
+                )
+            });
             let matched = if item.is_header {
                 Vec::new()
             } else {
@@ -177,7 +229,7 @@ pub(super) fn rows(
                     .unwrap_or_default();
                 let header_color = if item.is_code_todo { theme::YELLOW } else { theme::MAUVE };
                 let mut spans = flags_slots(item.flags);
-                spans.push(Span::styled(branch, branch_style));
+                spans.extend(fold);
                 spans.push(Span::styled(
                     format!("{} ", item.text),
                     Style::default().fg(header_color).add_modifier(Modifier::BOLD),
@@ -216,17 +268,21 @@ pub(super) fn rows(
                 ),
             };
             const CHECKBOX_COLS: usize = 4;
-            let prefix_len = dot_field_cols() + Span::raw(branch.as_str()).width() + CHECKBOX_COLS;
-            let text_width = (list_width as usize).saturating_sub(prefix_len + 4);
+            let fold_cols = fold.as_ref().map_or(0, Span::width);
+            let prefix_len = dot_field_cols() + Span::raw(branch.as_str()).width() + fold_cols + CHECKBOX_COLS;
+            let hidden_cols = hidden.as_ref().map_or(0, Span::width);
+            let text_width = (list_width as usize).saturating_sub(prefix_len + 4 + hidden_cols);
             let hover_dot = hover_flag.and_then(|(hi, d)| (hi == idx).then_some(d));
             let mut first_line = flags_slots_with_hover(item.flags, hover_dot);
             first_line.push(Span::styled(branch, branch_style));
+            first_line.extend(fold);
             first_line.push(Span::styled("[", Style::default().fg(bracket_color)));
             first_line.push(Span::styled(mark, Style::default().fg(mark_color)));
             first_line.push(Span::styled("] ", Style::default().fg(bracket_color)));
 
             if text_width == 0 || item.text.chars().count() <= text_width {
                 first_line.extend(lit(&item.text, 0, style));
+                first_line.extend(hidden);
                 return Text::from(Line::from(first_line));
             }
             let has_visible_child = visible
@@ -275,6 +331,9 @@ pub(super) fn rows(
                     }
                 }
                 remaining = rest.trim_start();
+            }
+            if let (Some(hidden), Some(last)) = (hidden, lines.last_mut()) {
+                last.spans.push(hidden);
             }
             Text::from(lines)
         })
@@ -392,30 +451,33 @@ mod tests {
     /// too narrow to wrap, with a hover dot on an open grandchild. Since
     /// NZ-58 the continuation lines of wrapped todos are indented
     /// [`WRAP_INDENT`] more and wrapped 2 columns narrower; every other line
-    /// is as before.
-    const BOARD_ROWS_BEFORE_THE_MOVE: &str = r##"0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─▾ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─▾ "#45475a "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+    /// is as before. Since the fold-mark redesign a parent's fold mark is
+    /// its own span, a chevron ([`FOLD_OPEN`] lavender, [`FOLD_CLOSED`] bold
+    /// peach) a shade darker per level, a section header draws the same
+    /// chevron, and a folded parent ends with its hidden-subtask count.
+    const BOARD_ROWS_BEFORE_THE_MOVE: &str = r##"0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done grandchild"#6c7086
 4: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open grandchild"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─▾ "#45475a "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several "#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several "#cdd6f4
 5: "       " "│   │ "#45475a "      " "lines of the fleet with åäö ünïcode "#cdd6f4
 5: "       " "│   │ "#45475a "      " "and more words"#cdd6f4
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of the long one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─▸ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 fix the fleet"#6c7086
-0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "●"#74c7ec+DIM "●"#cba6f7 " " "├─▾ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─▾ "#45475a "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "●"#74c7ec+DIM "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done "#6c7086
 3: "       " "│ │ │   "#45475a "      " "grandchil"#6c7086
 3: "       " "│ │ │   "#45475a "      " "d"#6c7086
 4: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open "#cdd6f4
 4: "       " "│ │     "#45475a "      " "grandchil"#cdd6f4
 4: "       " "│ │     "#45475a "      " "d"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─▾ "#45475a "["#56a9ce " "#45475a "] "#56a9ce "a long todo "#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo "#cdd6f4
 5: "       " "│   │ "#45475a "      " "that wraps "#cdd6f4
 5: "       " "│   │ "#45475a "      " "over "#cdd6f4
 5: "       " "│   │ "#45475a "      " "several "#cdd6f4
@@ -428,21 +490,21 @@ mod tests {
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of "#cdd6f4
 6: "       " "│       "#45475a "      " "the long "#cdd6f4
 6: "       " "│       "#45475a "      " "one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─▸ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "collapsed "#cdd6f4
-7: "       " "│   "#45475a "      " "parent"#cdd6f4
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed "#cdd6f4
+7: "       " "│   "#45475a "      " "parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 "#6c7086 "f"#f9e2af+BOLD "ix the f"#6c7086 "l"#f9e2af+BOLD "ee"#6c7086 "t"#f9e2af+BOLD
-0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─▾ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─▾ "#45475a "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done grandchild"#6c7086
 4: " " "●"#f38ba8+DIM "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open grandchild"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─▾ "#45475a "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several lines of the fleet with åäö ünïcode and more words"#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several lines of the fleet with åäö ünïcode and more words"#cdd6f4
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of the long one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─▸ "#45475a "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "▼ "#45475a "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 fix the fleet"#6c7086
 "##;
 
@@ -481,7 +543,28 @@ mod tests {
         assert_eq!(label.style.fg, Some(theme::MAUVE));
         assert!(label.style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(span(&drawn[0], "/nz51/none").style.fg, Some(theme::OVERLAY));
-        assert_eq!(span(&drawn[0], theme::TREE_GLYPHS.section_open).style.fg, Some(theme::SURFACE));
+        assert_eq!(span(&drawn[0], FOLD_OPEN).style.fg, Some(theme::LAVENDER), "a header's chevron is the brightest");
+    }
+
+    #[test]
+    fn fold_chevrons_darken_one_shade_per_level() {
+        let mut items = vec![
+            Task { is_header: true, ..task("WORK", 0, 0, CheckState::Unchecked) },
+            task("top", 0, 0, CheckState::Unchecked),
+            task("sub", 1, 0, CheckState::Unchecked),
+            task("leaf", 2, 0, CheckState::Unchecked),
+        ];
+        items[1].has_subtasks = true;
+        items[2].has_subtasks = true;
+        let drawn = rows(&items, &[0, 1, 2, 3], None, 80, "");
+        let shade = |row: usize| span(&drawn[row], FOLD_OPEN).style.fg.unwrap();
+        let brightness = |c: Color| match c {
+            Color::Rgb(r, g, b) => u32::from(r) + u32::from(g) + u32::from(b),
+            _ => 0,
+        };
+        assert!(brightness(shade(0)) > brightness(shade(1)));
+        assert!(brightness(shade(1)) > brightness(shade(2)));
+        assert!(drawn[3].lines[0].spans.iter().all(|s| s.content != FOLD_OPEN), "a leaf has none");
     }
 
     #[test]

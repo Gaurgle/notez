@@ -18,7 +18,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Padding, Paragraph};
 
 use notez_core::config::{Config, ProjectRegistry};
-use notez_core::core::{NoteDate, resolve};
+use notez_core::core::{NoteDate, Scope, resolve};
 use notez_core::filter::{self, Filter};
 use notez_core::tags::FLAG_DEFS;
 use notez_core::todo::{self, CheckState, Task};
@@ -32,6 +32,8 @@ use super::panes::{self, Pane, Panes, Press};
 use super::notice::Notice;
 use super::prompt::{Confirm, Prompt};
 use super::sync::VaultSync;
+use super::preview_motion::{self, Band, PreviewMotion};
+use super::todo_card;
 use super::yank::{ends_yank_flash, paint_sweep_over, show_yank, YankFlash};
 use super::{VimCommandMode, VimKey, text, theme, todo_rows};
 #[cfg(test)]
@@ -876,6 +878,20 @@ struct PaneView {
     lines: Vec<Line<'static>>,
     task_rows: Option<std::ops::Range<usize>>,
     scroll_rows: Option<std::ops::Range<usize>>,
+    /// The `task_rows` lines before the highlight, drawn while the band
+    /// glides over them (see [`preview_motion`]).
+    unlit: Vec<Line<'static>>,
+    /// A card's bars, drawn again each frame (see [`CardBars`]).
+    progress: Option<CardBars>,
+}
+
+/// What a card's rows [`todo_card::BAR_ROW`] and [`todo_card::LEGEND_ROW`]
+/// draw: the file's counts in its accent, and the task meter.
+#[derive(Debug, Clone)]
+struct CardBars {
+    progress: todo_card::Progress,
+    accent: Color,
+    meter: Option<todo_card::Meter>,
 }
 
 /// `content` rendered as markdown `width` columns wide, with the rows of
@@ -896,7 +912,7 @@ fn render_task_file(content: &str, line: Option<usize>, width: u16) -> PaneView 
         .filter(|_| !content.contains(TASK_MARK))
         .and_then(|line| mark_task_line(content, line));
     let Some(marked) = marked else {
-        return PaneView { lines, task_rows: None, scroll_rows: None };
+        return PaneView { lines, task_rows: None, scroll_rows: None, unlit: Vec::new(), progress: None };
     };
     let marked_lines = super::markdown::render_markdown(&marked, width);
     let has_mark = |l: &Line| l.spans.iter().any(|s| s.content.contains(TASK_MARK));
@@ -913,8 +929,9 @@ fn render_task_file(content: &str, line: Option<usize>, width: u16) -> PaneView 
             let start = rows.start.min(lines.len().saturating_sub(1));
             start..start + 1
         });
-        return PaneView { lines, task_rows: None, scroll_rows };
+        return PaneView { lines, task_rows: None, scroll_rows, unlit: Vec::new(), progress: None };
     }
+    let unlit = found.as_ref().map(|rows| lines[rows.clone()].to_vec()).unwrap_or_default();
     if let Some(rows) = &found {
         for l in &mut lines[rows.clone()] {
             let pad = usize::from(width).saturating_sub(l.width());
@@ -922,7 +939,7 @@ fn render_task_file(content: &str, line: Option<usize>, width: u16) -> PaneView 
             l.style = l.style.patch(theme::selected_row());
         }
     }
-    PaneView { lines, task_rows: found.clone(), scroll_rows: found }
+    PaneView { lines, task_rows: found.clone(), scroll_rows: found, unlit, progress: None }
 }
 
 /// The preview of `source`: read now, rendered for `task` (its ordinal,
@@ -941,11 +958,51 @@ fn load_pane_view(source: &Path, task: Option<&PreviewTask>, width: u16) -> Pane
                 lines: vec![Line::from(Span::styled(message, Style::default().fg(theme::OVERLAY)))],
                 task_rows: None,
                 scroll_rows: None,
+                unlit: Vec::new(),
+                progress: None,
             };
         }
     };
     let line = task.and_then(|t| task_line(&content, t.ordinal, &t.text, t.depth));
     render_task_file(&content, line, width)
+}
+
+/// The card of `source` from the board's `items` (see [`todo_card`]), with
+/// the `selected`-th todo of the file lit across the width.
+fn card_view(items: &[Task], source: &Path, selected: Option<usize>, scope: Scope, width: u16) -> PaneView {
+    let today = chrono::Local::now().date_naive();
+    let card = todo_card::render(items, source, selected, scope, width, today);
+    let mut lines = card.lines;
+    let unlit = card.task_rows.as_ref().map(|rows| lines[rows.clone()].to_vec()).unwrap_or_default();
+    if let Some(rows) = &card.task_rows {
+        for l in &mut lines[rows.clone()] {
+            let pad = usize::from(width).saturating_sub(l.width());
+            l.spans.push(Span::raw(" ".repeat(pad)));
+            l.style = l.style.patch(theme::selected_row());
+        }
+    }
+    PaneView {
+        lines,
+        task_rows: card.task_rows.clone(),
+        scroll_rows: card.task_rows,
+        unlit,
+        progress: Some(CardBars { progress: card.progress, accent: card.accent, meter: card.meter }),
+    }
+}
+
+/// The scope of a board file by where it lives: under the vault's
+/// `personal/` personal, in a `.notez/` folder scratch, elsewhere in the
+/// vault global, and otherwise a project's public store.
+fn scope_of(source: &Path, notez_root: &Path) -> Scope {
+    if source.starts_with(notez_root.join("personal")) {
+        Scope::Personal
+    } else if source.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new(".notez")) {
+        Scope::Local
+    } else if source.starts_with(notez_root) {
+        Scope::Global
+    } else {
+        Scope::Public
+    }
 }
 
 /// The scroll offset that shows the todo's `rows` in a pane `height` lines
@@ -969,25 +1026,47 @@ struct PreviewTask {
 }
 
 /// What the cached preview was built from. `generation` counts the board's
-/// reloads and saves, so the file is read again after each and never on a
-/// plain redraw.
+/// reloads and saves. A todo file is drawn as a card from the board's own
+/// rows, so `content`, the file as the board would save it, changes with
+/// every edit and the card follows at once. A code TODO's file is read
+/// from disk, once per key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PreviewKey {
     source: PathBuf,
     task: Option<PreviewTask>,
     width: u16,
     generation: u64,
+    /// `None` for a code TODO, which previews its file as it is on disk.
+    card: Option<(String, Scope)>,
+    /// The file's folded todos, by place in the file: the card follows
+    /// the board's folds, which the saved text does not hold.
+    folds: Vec<usize>,
 }
 
 /// The preview's key for the row at `idx`, `None` on an empty board.
-fn preview_key(items: &[Task], idx: usize, width: u16, generation: u64) -> Option<PreviewKey> {
+/// `scope` is the scope of the row's file.
+fn preview_key(
+    items: &[Task],
+    idx: usize,
+    width: u16,
+    generation: u64,
+    scope: Scope,
+) -> Option<PreviewKey> {
     let item = items.get(idx)?;
     let task = source_ordinal(items, idx).map(|ordinal| PreviewTask {
         ordinal,
         text: item.text.clone(),
         depth: item.depth,
     });
-    Some(PreviewKey { source: item.source.clone(), task, width, generation })
+    let card = (!item.is_code_todo).then(|| (todo::serialize_tasks_for_file(items, &item.source), scope));
+    let folds = items
+        .iter()
+        .filter(|t| !t.is_header && !t.is_code_todo && t.source == item.source)
+        .enumerate()
+        .filter(|(_, t)| t.collapsed)
+        .map(|(at, _)| at)
+        .collect();
+    Some(PreviewKey { source: item.source.clone(), task, width, generation, card, folds })
 }
 
 /// The last preview built and what it was built from.
@@ -998,13 +1077,20 @@ struct TodoPreview {
 }
 
 impl TodoPreview {
-    /// The view for `key`, built only when `key` differs from the last one.
-    /// Also whether it was built now, so the caller scrolls to the todo.
-    fn view(&mut self, key: Option<PreviewKey>) -> (&PaneView, bool) {
+    /// The view for `key`, built from `items` only when `key` differs from
+    /// the last one. Also whether it was built now, so the caller scrolls
+    /// to the todo.
+    fn view(&mut self, key: Option<PreviewKey>, items: &[Task]) -> (&PaneView, bool) {
         let fresh = self.key != key;
         if fresh {
             self.view = match &key {
-                Some(k) => load_pane_view(&k.source, k.task.as_ref(), k.width),
+                Some(k) => match &k.card {
+                    Some((_, scope)) => {
+                        let selected = k.task.as_ref().map(|t| t.ordinal);
+                        card_view(items, &k.source, selected, *scope, k.width)
+                    }
+                    None => load_pane_view(&k.source, k.task.as_ref(), k.width),
+                },
                 None => PaneView::default(),
             };
             self.key = key;
@@ -1032,6 +1118,33 @@ fn due_title(due: Option<NoteDate>, today: chrono::NaiveDate) -> Option<Line<'st
         Span::styled(format!("due {}", footer_date(due)), style),
         Span::raw(" "),
     ]))
+}
+
+/// The list's bottom title on a main todo with subtasks: its rolled-up
+/// bar and percent (see [`todo_card::weighted`]) and the count of its
+/// direct subtasks done, as ` ━━━━━━──── 62%  2/4 subtasks `. Its
+/// sub-subtasks count toward the percent through their subtask. `None`
+/// on any other row.
+fn subtask_title(items: &[Task], idx: usize) -> Option<Line<'static>> {
+    let item = items.get(idx)?;
+    if item.is_header || item.is_code_todo || item.depth != 0 || !item.has_subtasks {
+        return None;
+    }
+    let under = super::todo_rows::descendants(items, idx);
+    let subtasks: Vec<&Task> = under.iter().filter(|t| t.depth == 1).collect();
+    if subtasks.is_empty() {
+        return None;
+    }
+    let tree: Vec<&Task> = items[idx..=idx + under.len()].iter().collect();
+    let done = subtasks.iter().filter(|t| t.state == CheckState::Checked).count();
+    let mut spans = vec![Span::raw(" ")];
+    spans.extend(todo_card::mini_bar(todo_card::weighted(&tree, 0), 10));
+    let color = if done == subtasks.len() { theme::GREEN } else { theme::SUBTEXT };
+    spans.push(Span::styled(
+        format!("  {done}/{} subtasks ", subtasks.len()),
+        Style::default().fg(color),
+    ));
+    Some(Line::from(spans))
 }
 
 /// The title of `pane`: its number (its focus key) in the pane number
@@ -1666,6 +1779,10 @@ fn event_loop(
     let mut preview_max: u16 = 0;
     let mut preview_height: u16 = 0;
     let mut body_area: Rect = Rect::default();
+    // The preview's glide and reveal, and whether the last frame drew the
+    // preview, so it resolves when it unfolds.
+    let mut preview_motion = PreviewMotion::default();
+    let mut preview_was_drawn = false;
 
     loop {
         todo::derive_parent_states(&mut items);
@@ -1890,6 +2007,14 @@ fn event_loop(
                 if preview_rect.is_some() {
                     block = block.title(pane_title(Pane::List, panes.focus, Vec::new()));
                 }
+                // On a parent, the bottom border counts its subtasks.
+                let on_row = state
+                    .selected()
+                    .and_then(|s| visible.get(s.min(visible.len().saturating_sub(1))))
+                    .copied();
+                if let Some(progress) = on_row.and_then(|idx| subtask_title(&items, idx)) {
+                    block = block.title_bottom(progress);
+                }
 
                 // Inner area: [filter strip, divider, list].
                 let inner = block.inner(list_rect);
@@ -1955,26 +2080,96 @@ fn event_loop(
                     }
                     let inner = preview_block.inner(preview_rect);
                     let key = selected
-                        .and_then(|idx| preview_key(&items, idx, inner.width, preview_generation));
-                    let (view, fresh) = preview.view(key);
-                    preview_height = inner.height;
-                    let total = u16::try_from(view.lines.len()).unwrap_or(u16::MAX);
+                        .and_then(|idx| {
+                            let scope = scope_of(&items[idx].source, &config.notez_root_path());
+                            preview_key(&items, idx, inner.width, preview_generation, scope)
+                        });
+                    let shown_source = preview.key.as_ref().map(|k| k.source.clone());
+                    let new_source = key.as_ref().map(|k| k.source.clone());
+                    let (view, fresh) = preview.view(key, &items);
+                    // A card pins its header rows (chip, bar, legend and
+                    // meter) to the top; only the rows under them scroll.
+                    let pinned = if view.progress.is_some() {
+                        todo_card::HEADER_ROWS.min(view.lines.len())
+                    } else {
+                        0
+                    };
+                    let pinned_rows = u16::try_from(pinned).unwrap_or(0).min(inner.height);
+                    preview_height = inner.height - pinned_rows;
+                    let body = &view.lines[pinned..];
+                    let total = u16::try_from(body.len()).unwrap_or(u16::MAX);
                     preview_max = total.saturating_sub(preview_height);
+                    // The todo's rows counted from the first scrolling row.
+                    let rows_in_body = |rows: &std::ops::Range<usize>| {
+                        rows.start.saturating_sub(pinned)..rows.end.saturating_sub(pinned)
+                    };
                     if fresh {
-                        preview_scroll = scroll_to_task(view.scroll_rows.as_ref(), preview_height);
+                        let rows = view.scroll_rows.as_ref().map(rows_in_body);
+                        preview_scroll = scroll_to_task(rows.as_ref(), preview_height);
                     }
                     preview_scroll = scrolled(preview_scroll, 0, preview_max);
-                    // Only the visible lines are handed over; nothing wraps
-                    // here, the renderer wrapped them to the width.
-                    let first = usize::from(preview_scroll).min(view.lines.len());
+                    // Another file, or a preview that was folded, resolves;
+                    // another todo in the same file glides to.
+                    let target = view.task_rows.as_ref().map(|rows| Band::of(&rows_in_body(rows)));
+                    if !preview_was_drawn || (fresh && shown_source != new_source) {
+                        preview_motion.reveal(inner.height, drawn_at);
+                    } else if fresh && target != preview_motion.shown_band() {
+                        preview_motion.glide(drawn_at);
+                    }
+                    preview_was_drawn = true;
+                    let shown = preview_motion.frame(target, preview_scroll, preview_max, drawn_at);
+                    // Only the visible lines are handed over: the pinned
+                    // rows, then a pane's worth from the scroll. Nothing
+                    // wraps here, the renderer wrapped them to the width.
+                    // While the band glides, the todo's rows are drawn
+                    // unlit under it.
+                    let first = pinned + usize::from(shown.scroll).min(body.len());
                     let last = (first + usize::from(preview_height)).min(view.lines.len());
-                    frame.render_widget(
-                        Paragraph::new(view.lines[first..last].to_vec()).block(preview_block),
-                        preview_rect,
-                    );
+                    let lit = view.task_rows.clone().filter(|_| shown.gliding).unwrap_or_default();
+                    // A card's bar and task meter are drawn again each
+                    // frame at the shares their tweens have reached.
+                    let bars = view.progress.as_ref().map(|CardBars { progress, accent, meter }| {
+                        let width = usize::from(inner.width);
+                        let shares = preview_motion.bar(progress.shares(), drawn_at);
+                        let meter = meter.as_ref().map(|m| todo_card::Meter {
+                            shares: preview_motion.meter(m.shares, drawn_at),
+                            ..m.clone()
+                        });
+                        (
+                            todo_card::bar_line(width, shares, *progress, *accent),
+                            todo_card::legend_line(*progress, meter.as_ref(), width),
+                        )
+                    });
+                    let lines: Vec<Line<'static>> = (0..usize::from(pinned_rows))
+                        .chain(first..last)
+                        .enumerate()
+                        .map(|(row, at)| {
+                            let line = match &bars {
+                                Some((bar, _)) if at == todo_card::BAR_ROW => bar.clone(),
+                                Some((_, legend)) if at == todo_card::LEGEND_ROW => legend.clone(),
+                                _ if lit.contains(&at) => view.unlit[at - lit.start].clone(),
+                                _ => view.lines[at].clone(),
+                            };
+                            match shown.reveal {
+                                Some((elapsed, step)) => {
+                                    let row = u32::try_from(row).unwrap_or(u32::MAX);
+                                    let fraction = preview_motion::reveal_fraction(elapsed, step, row);
+                                    preview_motion::fade_line(line, fraction)
+                                }
+                                None => line,
+                            }
+                        })
+                        .collect();
+                    frame.render_widget(Paragraph::new(lines).block(preview_block), preview_rect);
+                    if let Some(band) = shown.band.filter(|_| shown.gliding) {
+                        let scrolling = Rect { y: inner.y + pinned_rows, height: preview_height, ..inner };
+                        preview_motion::paint_band(frame.buffer_mut(), scrolling, band, shown.scroll, shown.landed);
+                    }
                 } else {
                     preview_height = 0;
                     preview_max = 0;
+                    preview_was_drawn = false;
+                    preview_motion.clear();
                 }
 
                 // The grip on the border strip, from the same layout the
@@ -2126,6 +2321,7 @@ fn event_loop(
             let now = Instant::now();
             let wait = status_message.wait(vault_sync.poll_interval(PROBE_INTERVAL), now);
             let wait = yank_flash.wait(wait, now);
+            let wait = preview_motion.wait(wait, now);
             if event::poll(wait).context("failed to poll for events")? {
                 break Wake::Input(event::read().context("failed to read event")?);
             }
@@ -2137,7 +2333,7 @@ fn event_loop(
             }
             let now = Instant::now();
             // Both, not `||`: a message ending during the flash still goes.
-            let flash_frame = yank_flash.tick(now);
+            let flash_frame = yank_flash.tick(now) | preview_motion.tick(now);
             if status_message.expire(now) | flash_frame {
                 break Wake::Redraw;
             }
@@ -2225,6 +2421,7 @@ fn event_loop(
                     } else {
                         -PREVIEW_WHEEL_STEP
                     };
+                    preview_motion.clear();
                     preview_scroll = scrolled(preview_scroll, delta, preview_max);
                     continue;
                 }
@@ -2707,6 +2904,7 @@ fn event_loop(
         if panes.focus == Pane::Preview {
             match preview_focus_key(key.code, preview_page(preview_height)) {
                 PreviewFocusKey::Scroll(delta) => {
+                    preview_motion.clear();
                     preview_scroll = scrolled(preview_scroll, delta, preview_max);
                     continue;
                 }
@@ -2806,7 +3004,11 @@ fn event_loop(
             }
 
             KeyCode::Char('a') => {
-                if real_idx < items.len()
+                if items.get(real_idx).is_some_and(|t| t.has_subtasks && !t.is_header) {
+                    status_message.set(Some(
+                        "a parent follows its subtasks: mark a subtask almost".to_string(),
+                    ));
+                } else if real_idx < items.len()
                     && !items[real_idx].is_header
                     && !items[real_idx].has_subtasks
                     && !items[real_idx].is_code_todo
@@ -3374,6 +3576,28 @@ mod tests {
     }
 
     #[test]
+    fn a_main_task_shows_its_rolled_up_progress_in_the_list_border() {
+        let mut items = vec![
+            task("main", 0, 0),
+            task("a", 1, 0),
+            task("b", 1, 0),
+            task("b1", 2, 0),
+            task("b2", 2, 0),
+            task("next", 0, 0),
+        ];
+        items[0].has_subtasks = true;
+        items[2].has_subtasks = true;
+        items[1].state = CheckState::Checked;
+        items[3].state = CheckState::Checked;
+        let title = |idx| subtask_title(&items, idx).map(|l| line_text(&l));
+        // a is half the main task; b is the other half, and b1 is half of b.
+        let main = title(0).unwrap();
+        assert!(main.ends_with(" 75%  1/2 subtasks "), "{main}");
+        assert_eq!(title(2), None, "a subtask has no bar of its own");
+        assert_eq!(title(5), None, "nor a main task without subtasks");
+    }
+
+    #[test]
     fn nested_todos_draw_the_tree_branch_lines() {
         let items = nested_board();
         let visible = compute_visible(&items, "");
@@ -3391,8 +3615,9 @@ mod tests {
 
         let rows = board_rows(&items, &visible, None, 80);
         let cells = render_board(rows, &visible, None, 80);
-        assert!(row_text(&cells[0]).starts_with(&format!(" ····· {}WORK ", g.section_open)), "{:?}", row_text(&cells[0]));
-        assert_eq!(row_text(&cells[1]), " ····· ├─▾ [ ] parent");
+        let fold = super::super::todo_rows::FOLD_OPEN;
+        assert!(row_text(&cells[0]).starts_with(&format!(" ····· {fold}WORK ")), "{:?}", row_text(&cells[0]));
+        assert_eq!(row_text(&cells[1]), format!(" ····· ├─{}[ ] parent", super::super::todo_rows::FOLD_OPEN));
         assert_eq!(row_text(&cells[4]), " ····· │   └─  [ ] grandchild");
         assert_eq!(row_text(&cells[5]), " ····· └─  [ ] last");
         // The branch lines are drawn in the tree's dim colour.
@@ -4868,26 +5093,52 @@ mod tests {
     }
 
     #[test]
-    fn the_preview_reads_the_file_once_per_selection_and_again_after_a_reload() {
+    fn the_preview_builds_once_per_key_and_reads_a_code_todo_file_again_after_a_reload() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("TODO.md");
-        std::fs::write(&path, "- [ ] old\n").unwrap();
-        let items = vec![in_file(task("old", 0, 0), path.to_str().unwrap(), "s")];
+        let path = dir.path().join("main.rs");
+        std::fs::write(&path, "old\n").unwrap();
+        let mut code = in_file(task("old", 0, 0), path.to_str().unwrap(), "code");
+        code.is_code_todo = true;
+        let items = vec![code];
         let mut preview = TodoPreview::default();
         let shown = |preview: &mut TodoPreview, generation| {
-            let (view, fresh) = preview.view(preview_key(&items, 0, 40, generation));
+            let (view, fresh) = preview.view(preview_key(&items, 0, 40, generation, Scope::Public), &items);
+            (view.lines.iter().map(line_text).collect::<String>(), fresh)
+        };
+        let (text, fresh) = shown(&mut preview, 0);
+        assert!(text.contains("old") && fresh);
+        std::fs::write(&path, "new\n").unwrap();
+        let (text, fresh) = shown(&mut preview, 0);
+        assert!(text.contains("old") && !fresh, "a redraw does not read the file");
+        let (text, fresh) = shown(&mut preview, 1);
+        assert!(text.contains("new") && fresh, "a reload does");
+        let (view, fresh) = preview.view(None, &items);
+        assert!(view.lines.is_empty() && fresh);
+    }
+
+    #[test]
+    fn the_preview_card_follows_the_boards_edits_not_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("TODO.md");
+        std::fs::write(&path, "- [ ] ship it\n").unwrap();
+        let mut items = vec![in_file(task("ship it", 0, 0), path.to_str().unwrap(), "s")];
+        let mut preview = TodoPreview::default();
+        let mut shown = |items: &[Task]| {
+            let (view, fresh) = preview.view(preview_key(items, 0, 40, 0, Scope::Public), items);
             (view.lines.iter().map(line_text).collect::<String>(), fresh, view.task_rows.clone())
         };
-        let (text, fresh, rows) = shown(&mut preview, 0);
-        assert!(text.contains("old") && fresh && rows == Some(0..1));
-        std::fs::write(&path, "- [ ] new\n").unwrap();
-        let (text, fresh, _) = shown(&mut preview, 0);
-        assert!(text.contains("old") && !fresh, "a redraw does not read the file");
-        let (text, fresh, rows) = shown(&mut preview, 1);
-        assert!(text.contains("new") && fresh, "a reload does");
-        assert_eq!(rows, None, "the todo is gone from the file");
-        let (view, fresh) = preview.view(None);
-        assert!(view.lines.is_empty() && fresh);
+        let (text, fresh, rows) = shown(&items);
+        assert!(text.contains(&format!("{} ship it", todo_card::OPEN)) && fresh, "{text}");
+        assert!(rows.is_some(), "the todo is lit");
+        assert!(!shown(&items).1, "a redraw builds nothing");
+
+        items[0].state = CheckState::Checked;
+        let (text, fresh, rows) = shown(&items);
+        assert!(fresh && text.contains(&format!("{} ship it", todo_card::DONE)), "the check shows: {text}");
+        assert!(rows.is_some(), "the checked todo stays lit");
+        items[0].state = CheckState::Half;
+        assert!(shown(&items).0.contains(&format!("{} ship it", todo_card::ALMOST)), "almost shows too");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "- [ ] ship it\n", "nothing is written");
     }
 
     #[test]

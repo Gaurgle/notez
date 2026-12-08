@@ -1656,12 +1656,14 @@ Some prose about the week.
             Some(theme::FLAG_COLORS[0]),
             "the important dot"
         );
-        assert!(text_of(ship).contains("├─▾ [ ] ship it"), "{:?}", text_of(ship));
+        let open = format!("├─{}[ ] ship it", crate::tui::todo_rows::FOLD_OPEN);
+        assert!(text_of(ship).contains(&open), "{:?}", text_of(ship));
 
         let review = line_with(&lines, "review the diff");
         assert_eq!(span_in(review, "/").style.fg, Some(theme::YELLOW));
         assert_eq!(review.spans[2].style.fg, Some(theme::FLAG_COLORS[1]), "the prio dot");
-        assert!(text_of(review).contains("│ └─▾ [/] review"), "{:?}", text_of(review));
+        let nested = format!("│ └─{}[/] review", crate::tui::todo_rows::FOLD_OPEN);
+        assert!(text_of(review).contains(&nested), "{:?}", text_of(review));
 
         let checks = line_with(&lines, "run the checks");
         assert_eq!(span_in(checks, "x").style.fg, Some(theme::SAPPHIRE));

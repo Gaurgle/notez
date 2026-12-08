@@ -46,7 +46,18 @@ notez agenda
 
 **todoz** is the full interactive board TUI (tags, subtasks, drag-to-reorder,
 `#tag` filtering, code-TODO scanning, mouse support); `todoz "item"` quick-adds
-without opening it. Saves rewrite only the files you actually edited, and the
+without opening it. Bare `todoz` in a project shows all of the project's
+stores, each in its own section: public, personal, and scratch when `.notez/`
+exists. `-p` or `-l` narrows the board to that one store. A quick add still
+writes to one store: public by default, personal with `-p`. Personal todos
+live in the vault, so the combined view never commits them. A section
+header or parent todo shows a chevron that folds and unfolds it, a shade
+darker at each level down. A folded parent shows `+N`,
+the count of subtasks it hides. On a main todo with subtasks, the list's
+bottom border shows its rolled-up bar and percent, and how many of its
+subtasks are done. `a` marks a todo almost
+done. It works on todos without subtasks, because a parent's state follows its
+subtasks. Saves rewrite only the files you actually edited, and the
 footer warns if a `TODO.md` contains non-todo text a save would drop.
 
 **Due dates in todoz.** `D` on a todo opens a small popup centred over the
@@ -73,11 +84,30 @@ or `copied path`, and the row flashes, swept from the left for `yy` and
 from the right for `yp`, then fading; a failed copy shows its error and no
 flash.
 
-**The todoz preview.** A right pane shows the selected todo's `TODO.md`
-rendered as markdown, scrolled to the todo, whose rows are highlighted; its
-bottom border shows the todo's due date (red when overdue). A section header
-shows its file with nothing highlighted, and a file that is missing or cannot
-be read shows one line saying so. The pane is read-only. It is open at start
+**The todoz preview.** A right pane shows the selected todo's file as a card.
+The card has a scope chip and the file's name, then a progress bar and a
+count of open, almost and done top-level todos. Right of the count, a task
+meter stretched over the rest of the row shows the main task the cursor is
+in, under that task's title. Only a finished bar reads 100%. These rows stay pinned while
+the todos scroll. Progress rolls up. A main task is the mean of its direct
+subtasks. A subtask with subtasks of its own is the mean of those, so with 4
+subtasks each subtask is 25%, however many subtasks it has. The file's bar
+is the mean of its main tasks. An almost todo shows in yellow but adds
+nothing to the percent. Below the pinned rows the todos form a tree with
+state glyphs and due pills. The tree follows the board's folds: a folded
+parent hides its subtasks and shows `+N`. A todo's title takes its first tag's colour. A
+due pill is red when overdue and peach when due today. The card is drawn
+from the board's rows, so a check or an edit shows at once, before the
+board saves. The card scrolls to the selected todo and highlights its
+rows. A section header shows
+its file with nothing highlighted. A code TODO shows its source file. The
+bottom border shows the todo's due date. The pane moves with the cursor. The
+highlight glides to the next todo in the same file (240 ms). It glows in
+flight and settles as it lands. Another file, or a preview that unfolds,
+resolves top-down out of the background. Its bar and task meter fill from
+empty. They grow or shrink when a check changes them, and the meter moves
+when the cursor goes to another main task. Any scroll of the preview
+ends a glide at once. The pane is read-only. It is open at start
 in a terminal 120 columns or wider and folded below; `p` shows or hides it,
 and says `too narrow for a preview` when the board cannot hold both panes.
 The pane keys are the tree's: `<` / `>` resize, `=` resets the split, `1` /
