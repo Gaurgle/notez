@@ -152,7 +152,10 @@ fn main() -> ExitCode {
                 (None, SyncState::Off)
             };
             let warning = footer_warning(stop.as_deref());
-            let result = commands::todo::run(item, scope, &config, warning.as_deref(), state);
+            // Bare `todoz` in a project shows every store; a flag narrows it.
+            let all_stores = in_project && !has_scope_flag;
+            let result =
+                commands::todo::run(item, scope, all_stores, &config, warning.as_deref(), state);
             synced_after(result, &config, sync && interactive, stop.as_deref())
         }
         Commands::Edit { term } | Commands::Editz { term } => {

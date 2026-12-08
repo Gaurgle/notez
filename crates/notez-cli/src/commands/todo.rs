@@ -2,9 +2,12 @@
 //!
 //! `todoz "text"` quick-adds to the scope's TODO.md. Without an item the
 //! interactive board TUI opens: `-g` shows the full aggregated board
-//! (global + `_todos` categories + every registered project's scopes),
-//! any other scope shows that scope's single TODO.md plus, when inside a
-//! project, read-only TODOs scanned from the code.
+//! (global + `_todos` categories + every registered project's scopes).
+//! Bare `todoz` in a project shows every store of that project: public,
+//! personal, and scratch when `.notez/` exists. Personal todos live in the
+//! vault, never in the repo, so showing them does not publish them. `-p`
+//! or `-l` narrows the board to that one store. Project boards also show
+//! read-only TODOs scanned from the code.
 
 use std::path::PathBuf;
 
@@ -18,19 +21,21 @@ use notez_core::util::tilde;
 use crate::tui::header::SyncState;
 use crate::tui::todo::{BoardContext, run_board};
 
-/// Quick-add `item`, or open the board when there is none. `warning`, if any,
-/// shows in the board's footer and `sync` in its header; a quick add ignores
-/// both.
+/// Quick-add `item`, or open the board when there is none. `all_stores`
+/// opens the project board with every store; a quick add still writes to
+/// `scope` only. `warning`, if any, shows in the board's footer and `sync`
+/// in its header; a quick add ignores both.
 pub fn run(
     item: Option<String>,
     scope: Scope,
+    all_stores: bool,
     config: &Config,
     warning: Option<&str>,
     sync: SyncState,
 ) -> Result<()> {
     match item {
         Some(text) => quick_add(text, scope, config),
-        None => launch_tui(scope, config, warning, sync),
+        None => launch_tui(scope, all_stores, config, warning, sync),
     }
 }
 
@@ -72,8 +77,14 @@ fn quick_add(text: String, scope: Scope, config: &Config) -> Result<()> {
 /// Assemble the board for the scope, run the TUI, persist only the files
 /// the user actually changed (a quit with no edits writes nothing, and
 /// untouched files keep any non-todo text they carry).
-fn launch_tui(scope: Scope, config: &Config, warning: Option<&str>, sync: SyncState) -> Result<()> {
-    let (items, mut ctx) = build_board(scope, config)?;
+fn launch_tui(
+    scope: Scope,
+    all_stores: bool,
+    config: &Config,
+    warning: Option<&str>,
+    sync: SyncState,
+) -> Result<()> {
+    let (items, mut ctx) = build_board(scope, all_stores, config)?;
     ctx.warning = warning.map(str::to_string);
     ctx.sync = sync;
     let outcome = run_board(items, &ctx, config)?;
@@ -82,7 +93,11 @@ fn launch_tui(scope: Scope, config: &Config, warning: Option<&str>, sync: SyncSt
     Ok(())
 }
 
-fn build_board(scope: Scope, config: &Config) -> Result<(Vec<Task>, BoardContext)> {
+fn build_board(
+    scope: Scope,
+    all_stores: bool,
+    config: &Config,
+) -> Result<(Vec<Task>, BoardContext)> {
     if scope == Scope::Global {
         let registry = ProjectRegistry::load().unwrap_or_default();
         let items = todo::load_board(config, &registry);
@@ -96,32 +111,38 @@ fn build_board(scope: Scope, config: &Config) -> Result<(Vec<Task>, BoardContext
         return Ok((items, ctx));
     }
 
-    // Single-scope board: one synthesized section header + that scope's
-    // TODO.md, so the TUI always has a section to add into.
-    let root = resolve::root(scope, config)?;
-    let path = root.join(resolve::TODO_FILE);
-    let (name, label) = match Project::try_detect() {
-        Some(p) => {
-            let label = format!("{} ({})", p.name, scope.label());
-            (p.name, label)
+    let project = Project::try_detect();
+    let mut items = Vec::new();
+    let (title, path_display) = match project {
+        // Project board: every store of the project, each under its own
+        // synthesized header so the TUI always has a section to add into.
+        // Scratch joins only when `.notez/` exists, so the board never
+        // creates an un-ignored scratch dir.
+        Some(p) if all_stores => {
+            for store in [Scope::Public, Scope::Personal, Scope::Local] {
+                let root = resolve::root(store, config)?;
+                if store == Scope::Local && !root.is_dir() {
+                    continue;
+                }
+                let label = format!("{} ({})", p.name, store.label());
+                push_store(&mut items, &root, label, store.to_string());
+            }
+            (format!("todoz ({})", p.name), tilde::contract(&p.root))
         }
-        None => (scope.to_string(), scope.label().to_string()),
+        // Single-scope board: one synthesized header + that scope's TODO.md.
+        project => {
+            let root = resolve::root(scope, config)?;
+            let (name, label) = match project {
+                Some(p) => {
+                    let label = format!("{} ({})", p.name, scope.label());
+                    (p.name, label)
+                }
+                None => (scope.to_string(), scope.label().to_string()),
+            };
+            push_store(&mut items, &root, label, name.clone());
+            (format!("{} todoz ({})", scope.icon(), name), tilde::contract(&root))
+        }
     };
-
-    let mut items = vec![Task {
-        text: label,
-        state: CheckState::Unchecked,
-        source: path.clone(),
-        section: name.clone(),
-        is_header: true,
-        depth: 0,
-        has_subtasks: false,
-        collapsed: false,
-        is_code_todo: false,
-        flags: 0,
-        due: None,
-    }];
-    items.extend(todo::load_single_todo(&path, &name));
 
     // Read-only TODOs scanned from the project's code, shown under their
     // own section. Never serialized (is_code_todo).
@@ -145,12 +166,32 @@ fn build_board(scope: Scope, config: &Config) -> Result<(Vec<Task>, BoardContext
 
     let ctx = BoardContext {
         global: false,
-        title: format!("{} todoz ({})", scope.icon(), name),
-        path_display: tilde::contract(&root),
+        title,
+        path_display,
         warning: None,
         sync: SyncState::Off,
     };
     Ok((items, ctx))
+}
+
+/// Push a synthesized `label` header for the store at `root`, then the
+/// rows of its `TODO.md` under `section`.
+fn push_store(items: &mut Vec<Task>, root: &std::path::Path, label: String, section: String) {
+    let path = root.join(resolve::TODO_FILE);
+    items.push(Task {
+        text: label,
+        state: CheckState::Unchecked,
+        source: path.clone(),
+        section: section.clone(),
+        is_header: true,
+        depth: 0,
+        has_subtasks: false,
+        collapsed: false,
+        is_code_todo: false,
+        flags: 0,
+        due: None,
+    });
+    items.extend(todo::load_single_todo(&path, &section));
 }
 
 /// Scan the current directory's code for `TODO` comments via `rg` (fallback
@@ -324,9 +365,62 @@ mod tests {
         let config = config_in(dir.path());
         std::fs::write(dir.path().join("TODO.md"), "# TODO\n\n- [ ] a\n").unwrap();
 
-        let (items, ctx) = build_board(Scope::Global, &config).unwrap();
+        let (items, ctx) = build_board(Scope::Global, false, &config).unwrap();
         assert!(ctx.global);
         assert!(items.iter().any(|t| t.is_header && t.text == "NOTEZ"));
         assert!(items.iter().any(|t| !t.is_header && t.text == "a"));
+    }
+
+    /// Bare `todoz` in a project shows the public and personal stores
+    /// together, plus scratch when `.notez/` exists. A scope flag narrows
+    /// the board to that one store.
+    #[test]
+    #[serial_test::serial]
+    fn project_board_unions_public_personal_and_existing_scratch() {
+        let vault = tempdir().unwrap();
+        let repo = tempdir().unwrap();
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(repo.path())
+            .status()
+            .unwrap();
+        let config = config_in(vault.path());
+        let saved = std::env::current_dir().unwrap();
+        std::env::set_current_dir(repo.path()).unwrap();
+
+        let public = resolve::root(Scope::Public, &config).unwrap();
+        let personal = resolve::root(Scope::Personal, &config).unwrap();
+        std::fs::create_dir_all(&public).unwrap();
+        std::fs::create_dir_all(&personal).unwrap();
+        std::fs::write(public.join("TODO.md"), "# TODO\n- [ ] pub item\n").unwrap();
+        std::fs::write(personal.join("TODO.md"), "# TODO\n- [ ] priv item\n").unwrap();
+
+        let (no_scratch, _) = build_board(Scope::Public, true, &config).unwrap();
+        std::fs::create_dir_all(repo.path().join(".notez")).unwrap();
+        let (union, ctx) = build_board(Scope::Public, true, &config).unwrap();
+        let (narrowed, _) = build_board(Scope::Public, false, &config).unwrap();
+        std::env::set_current_dir(saved).unwrap();
+
+        let headers = |items: &[Task]| {
+            items
+                .iter()
+                .filter(|t| t.is_header && !t.is_code_todo)
+                .map(|t| t.section.clone())
+                .collect::<Vec<_>>()
+        };
+        let texts = |items: &[Task]| {
+            items
+                .iter()
+                .filter(|t| !t.is_header && !t.is_code_todo)
+                .map(|t| t.text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(!ctx.global);
+        assert_eq!(headers(&no_scratch), ["public", "personal"]);
+        assert_eq!(headers(&union), ["public", "personal", "local"]);
+        assert_eq!(texts(&union), ["pub item", "priv item"]);
+        let priv_row = union.iter().find(|t| t.text == "priv item").unwrap();
+        assert_eq!(priv_row.source, personal.join("TODO.md"));
+        assert_eq!(texts(&narrowed), ["pub item"]);
     }
 }
