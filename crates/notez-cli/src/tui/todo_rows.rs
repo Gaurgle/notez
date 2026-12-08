@@ -130,22 +130,27 @@ fn continuation_prefix(items: &[Task], idx: usize, later: &[bool], has_visible_c
 pub(super) const FOLD_OPEN: &str = "\u{f078} ";
 pub(super) const FOLD_CLOSED: &str = "\u{f054} ";
 
-/// The fold mark of a section header or a parent todo as its own span,
-/// the same chevron at every level: lavender while open, bold peach while
-/// folded, so hidden rows catch the eye. Each level down is a shade darker,
-/// as the checkbox brackets: a header is the brightest, then a top-level
-/// todo, a subtask, a sub-subtask. `None` for a todo without subtasks.
+/// The fold mark of a section header or a parent todo as its own span.
+/// `None` for a todo without subtasks. A header is level 0, then a
+/// top-level todo, a subtask, a sub-subtask.
 fn fold_mark(item: &Task) -> Option<Span<'static>> {
     if !item.is_header && !item.has_subtasks {
         return None;
     }
     let level = if item.is_header { 0 } else { usize::from(item.depth) + 1 };
-    let shade = |color| theme::mix(color, theme::BASE, [0.0, 0.15, 0.3, 0.45][level.min(3)]);
-    Some(if item.collapsed {
-        Span::styled(FOLD_CLOSED, Style::default().fg(shade(theme::PEACH)).add_modifier(Modifier::BOLD))
+    Some(fold_span(level, item.collapsed))
+}
+
+/// The fold chevron of a row at `level`, shared by the board and the tree
+/// browser: mauve at every level, open or folded; a folded one is bold, so
+/// hidden rows catch the eye. Each level down is a shade darker, to level 3.
+pub(in crate::tui) fn fold_span(level: usize, collapsed: bool) -> Span<'static> {
+    let color = theme::mix(theme::MAUVE, theme::BASE, [0.0, 0.15, 0.3, 0.45][level.min(3)]);
+    if collapsed {
+        Span::styled(FOLD_CLOSED, Style::default().fg(color).add_modifier(Modifier::BOLD))
     } else {
-        Span::styled(FOLD_OPEN, Style::default().fg(shade(theme::LAVENDER)))
-    })
+        Span::styled(FOLD_OPEN, Style::default().fg(color))
+    }
 }
 
 /// The todos under the todo at `idx`, at any depth.
@@ -455,29 +460,29 @@ mod tests {
     /// its own span, a chevron ([`FOLD_OPEN`] lavender, [`FOLD_CLOSED`] bold
     /// peach) a shade darker per level, a section header draws the same
     /// chevron, and a folded parent ends with its hidden-subtask count.
-    const BOARD_ROWS_BEFORE_THE_MOVE: &str = r##"0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+    const BOARD_ROWS_BEFORE_THE_MOVE: &str = r##"0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#b192d9 "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#977dbb "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done grandchild"#6c7086
 4: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open grandchild"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several "#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#977dbb "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several "#cdd6f4
 5: "       " "│   │ "#45475a "      " "lines of the fleet with åäö ünïcode "#cdd6f4
 5: "       " "│   │ "#45475a "      " "and more words"#cdd6f4
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of the long one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#b192d9+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 fix the fleet"#6c7086
-0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "●"#74c7ec+DIM "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "●"#74c7ec+DIM "●"#cba6f7 " " "├─"#45475a "\u{f078} "#b192d9 "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#977dbb "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done "#6c7086
 3: "       " "│ │ │   "#45475a "      " "grandchil"#6c7086
 3: "       " "│ │ │   "#45475a "      " "d"#6c7086
 4: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open "#cdd6f4
 4: "       " "│ │     "#45475a "      " "grandchil"#cdd6f4
 4: "       " "│ │     "#45475a "      " "d"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo "#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#977dbb "["#56a9ce " "#45475a "] "#56a9ce "a long todo "#cdd6f4
 5: "       " "│   │ "#45475a "      " "that wraps "#cdd6f4
 5: "       " "│   │ "#45475a "      " "over "#cdd6f4
 5: "       " "│   │ "#45475a "      " "several "#cdd6f4
@@ -490,21 +495,21 @@ mod tests {
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of "#cdd6f4
 6: "       " "│       "#45475a "      " "the long "#cdd6f4
 6: "       " "│       "#45475a "      " "one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed "#cdd6f4
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#b192d9+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed "#cdd6f4
 7: "       " "│   "#45475a "      " "parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 "#6c7086 "f"#f9e2af+BOLD "ix the f"#6c7086 "l"#f9e2af+BOLD "ee"#6c7086 "t"#f9e2af+BOLD
-0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
-1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#9ea6df "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
-2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#878ec0 "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
+0: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "WORK "#cba6f7+BOLD "/nz51/none"#6c7086
+1: " " "●"#f38ba8 "·"#323241 "·"#323241 "·"#323241 "●"#cba6f7 " " "├─"#45475a "\u{f078} "#b192d9 "["#74c7ec " "#45475a "] "#74c7ec "parent flag"#cdd6f4
+2: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ ├─"#45475a "\u{f078} "#977dbb "["#6c7086 "/"#f9e2af "] "#6c7086 "half child"#a6adc8
 3: " " "·"#323241 "●"#fab387 "·"#323241 "·"#323241 "·"#323241 " " "│ │ ├─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "done grandchild"#6c7086
 4: " " "●"#f38ba8+DIM "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ │ └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "open grandchild"#cdd6f4
-5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#878ec0 "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several lines of the fleet with åäö ünïcode and more words"#cdd6f4
+5: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│ └─"#45475a "\u{f078} "#977dbb "["#56a9ce " "#45475a "] "#56a9ce "a long todo that wraps over several lines of the fleet with åäö ünïcode and more words"#cdd6f4
 6: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "│   └─  "#45475a "["#388bb0 " "#45475a "] "#388bb0 "child of the long one"#cdd6f4
-7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#d99d7a+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
+7: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "├─"#45475a "\u{f054} "#b192d9+BOLD "["#74c7ec " "#45475a "] "#74c7ec "collapsed parent"#cdd6f4 " +1"#fab387
 8: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "["#6c7086 "x"#74c7ec "] "#6c7086 "last top flz"#6c7086
-9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#b4befe "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
+9: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "\u{f078} "#cba6f7 "CODE "#f9e2af+BOLD "/nz51/none"#6c7086
 10: " " "·"#323241 "·"#323241 "·"#323241 "·"#323241 "·"#323241 " " "└─  "#45475a "src/x.rs:3 fix the fleet"#6c7086
 "##;
 
@@ -543,7 +548,7 @@ mod tests {
         assert_eq!(label.style.fg, Some(theme::MAUVE));
         assert!(label.style.add_modifier.contains(Modifier::BOLD));
         assert_eq!(span(&drawn[0], "/nz51/none").style.fg, Some(theme::OVERLAY));
-        assert_eq!(span(&drawn[0], FOLD_OPEN).style.fg, Some(theme::LAVENDER), "a header's chevron is the brightest");
+        assert_eq!(span(&drawn[0], FOLD_OPEN).style.fg, Some(theme::MAUVE), "a header's chevron is the brightest");
     }
 
     #[test]

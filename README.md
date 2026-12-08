@@ -191,8 +191,8 @@ row and opens or closes it). The filter strip's dots stand
 right above the rows' dots. The
 selected row is shown by its highlight across the whole line. Nested rows
 are drawn as a classic tree (`├─` for a row with a later sibling, `└─` for
-the last, `│` for an ancestor with more to come), with `▾`/`▸` on open and
-closed folders and `▼`/`▶` on sections.
+the last, `│` for an ancestor with more to come), with a mauve fold chevron on sections and
+folders: it points down when open and right when folded.
 
 Every nested row carries a scope badge right before its name: the
 section's scope icon (the docs icon for a `docs` section) in that scope's

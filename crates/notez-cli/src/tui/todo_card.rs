@@ -300,9 +300,7 @@ fn state_look(state: CheckState, depth: usize) -> (&'static str, Color, Style) {
         CheckState::Checked => (
             DONE,
             theme::GREEN,
-            Style::default()
-                .fg(theme::OVERLAY)
-                .add_modifier(Modifier::CROSSED_OUT),
+            Style::default().fg(theme::OVERLAY),
         ),
         CheckState::Half => (ALMOST, theme::YELLOW, Style::default().fg(theme::SUBTEXT)),
         CheckState::Unchecked => {

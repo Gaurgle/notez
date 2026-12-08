@@ -65,7 +65,7 @@ const fn key(
 const TODO_KEYS: &[KeyHint] = &[
     key("j/k", "move", "move down / up (also Down / Up); with the preview focused, scroll it", theme::TEXT, Group::Navigate, BOARD_AND_TAG, Slot::HelpOnly, None),
     key("PgDn/PgUp", "page", "with the preview focused, scroll it a page", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
-    key("h/l", "fold", "collapse / expand (also Left / Right)", theme::TEXT, Group::Navigate, BOARD_AND_TAG, Slot::HelpOnly, None),
+    key("h/l", "fold", "collapse / expand (also Left / Right); h on a child goes to its parent", theme::TEXT, Group::Navigate, BOARD_AND_TAG, Slot::HelpOnly, None),
     key("J/K", "reorder", "move todo down / up", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("wheel", "move", "mouse wheel moves the selection; over the preview, scrolls it", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("click", "select", "click a row to select it and fold a header or parent; click the preview to focus it", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
@@ -84,7 +84,7 @@ const TODO_KEYS: &[KeyHint] = &[
     key("1-5", "toggle", "tag mode: toggle tag 1 to 5 on the todo", theme::PEACH, Group::Edit, TAGGING, Slot::Priority(12), None),
     key("esc", "close", "tag mode: close", theme::PEACH, Group::Edit, TAGGING, Slot::Priority(3), None),
     key("click dot", "tag", "click a todo's tag dot to toggle that tag", theme::PEACH, Group::Edit, BOARD, Slot::HelpOnly, None),
-    key("y", "yes", "delete: confirm (also Enter)", theme::RED, Group::Edit, CONFIRMING, Slot::Priority(1), None),
+    key("y", "yes", "delete: yes, delete it", theme::RED, Group::Edit, CONFIRMING, Slot::Priority(1), None),
     key("n", "no", "delete: cancel (any other key)", theme::SAPPHIRE, Group::Edit, CONFIRMING, Slot::Priority(2), None),
     key("enter", "save", "new / subtask / edit / due / category: save", theme::GREEN, Group::Edit, TEXT_ENTRY, Slot::Priority(1), None),
     key("esc", "cancel", "new / subtask / edit / due / category: cancel", theme::PEACH, Group::Edit, TEXT_ENTRY, Slot::Priority(2), None),
@@ -177,6 +177,27 @@ fn footer_toggles(
     .into_iter()
     .filter_map(|(on, toggle)| on.then_some(toggle))
     .collect()
+}
+
+/// What `h` does on a row.
+#[derive(Debug, PartialEq)]
+enum HKey {
+    /// Fold this row: it is an open header or parent.
+    Fold(usize),
+    /// Move the cursor to this row: the parent of a leaf or folded row.
+    GoTo(usize),
+}
+
+/// `h` on row `idx`, as in the tree browser: an open header or parent
+/// folds; any other row moves the cursor one level up, to the row it hangs
+/// under, and folds nothing. `None` when there is nothing above.
+fn h_key(items: &[Task], idx: usize) -> Option<HKey> {
+    let item = items.get(idx)?;
+    if !item.collapsed && (item.has_subtasks || item.is_header) {
+        Some(HKey::Fold(idx))
+    } else {
+        super::todo_rows::parent_of(items, idx).map(HKey::GoTo)
+    }
 }
 
 /// True when any header or parent is collapsed: the condition `v` uses to
@@ -1543,7 +1564,7 @@ fn prompt_line_edit(open: OpenPrompt, key: KeyEvent, buffer: &mut String, cursor
 }
 
 /// The delete confirmation's hint line.
-const DELETE_HINT: &str = "y / enter delete, n / esc cancel";
+const DELETE_HINT: &str = "y delete, n / esc cancel";
 
 /// How many subtasks deleting the todo at `idx` takes with it: the rows
 /// `todo::remove_task` removes besides the todo itself.
@@ -1572,7 +1593,7 @@ fn delete_popup<'a>(task: &'a Task, hint: &'a str) -> Confirm<'a> {
 /// Whether `code` answers the delete confirmation with yes; any other key
 /// cancels it.
 fn confirms_delete(code: KeyCode) -> bool {
-    matches!(code, KeyCode::Char('y') | KeyCode::Enter)
+    code == KeyCode::Char('y')
 }
 
 /// The board as it is on disk now. The global board is listed again from
@@ -2969,12 +2990,17 @@ fn event_loop(
                 }
             }
             KeyCode::Char('h') | KeyCode::Left => {
-                if real_idx < items.len()
-                    && !items[real_idx].collapsed
-                    && (items[real_idx].has_subtasks || items[real_idx].is_header)
-                {
-                    items[real_idx].collapsed = true;
-                    focus_active = false;
+                match h_key(&items, real_idx) {
+                    Some(HKey::Fold(idx)) => {
+                        items[idx].collapsed = true;
+                        focus_active = false;
+                    }
+                    Some(HKey::GoTo(parent)) => {
+                        if let Some(pos) = visible.iter().position(|&i| i == parent) {
+                            state.select(Some(pos));
+                        }
+                    }
+                    None => {}
                 }
             }
 
@@ -3623,6 +3649,19 @@ mod tests {
         // The branch lines are drawn in the tree's dim colour.
         assert_eq!(cells[4][TREE_COL].1.fg, Some(theme::SURFACE));
         assert_eq!(cells[4][TREE_COL + 4].1.fg, Some(theme::SURFACE));
+    }
+
+    #[test]
+    fn h_folds_an_open_parent_and_otherwise_goes_one_level_up() {
+        let mut items = nested_board();
+        assert_eq!(h_key(&items, 1), Some(HKey::Fold(1)), "an open parent folds");
+        assert_eq!(h_key(&items, 2), Some(HKey::GoTo(1)), "a leaf goes to its parent");
+        assert_eq!(h_key(&items, 4), Some(HKey::GoTo(3)), "a grandchild goes to its own parent");
+        assert_eq!(h_key(&items, 5), Some(HKey::GoTo(0)), "a top-level leaf goes to its header");
+        items[3].collapsed = true;
+        assert_eq!(h_key(&items, 3), Some(HKey::GoTo(1)), "a folded parent goes one level up");
+        items[0].collapsed = true;
+        assert_eq!(h_key(&items, 0), None, "a folded header has nothing above it");
     }
 
     #[test]
@@ -4350,17 +4389,15 @@ mod tests {
     /// NZ-77: `d` asks in a popup naming the todo; `y` and Enter delete, `n`,
     /// Esc and any other key cancel.
     #[test]
-    fn the_delete_popup_names_the_todo_and_y_or_enter_confirm() {
+    fn the_delete_popup_names_the_todo_and_only_y_confirms() {
         let item = task("call the bank", 0, 0);
         let popup = delete_popup(&item, DELETE_HINT);
         assert_eq!((popup.title, popup.body, popup.hint), ("delete?", "call the bank", DELETE_HINT));
         assert_eq!(delete_hint(0), DELETE_HINT);
         assert_eq!(delete_hint(1), format!("and its 1 subtask: {DELETE_HINT}"));
         assert_eq!(delete_hint(2), format!("and its 2 subtasks: {DELETE_HINT}"));
-        for yes in [KeyCode::Char('y'), KeyCode::Enter] {
-            assert!(confirms_delete(yes), "{yes:?}");
-        }
-        for no in [KeyCode::Char('n'), KeyCode::Esc, KeyCode::Char('Y'), KeyCode::Char('d')] {
+        assert!(confirms_delete(KeyCode::Char('y')));
+        for no in [KeyCode::Char('n'), KeyCode::Esc, KeyCode::Enter, KeyCode::Char('Y'), KeyCode::Char('d')] {
             assert!(!confirms_delete(no), "{no:?}");
         }
     }

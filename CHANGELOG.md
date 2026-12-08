@@ -66,6 +66,18 @@ format.
   A folded parent shows `+N` hidden subtasks. A selected main task shows
   its progress in the bottom border.
 - `a` on a parent says why it does nothing: a parent follows its subtasks.
+- `h` / Left on a todo inside a branch moves the cursor to its parent, as
+  in the tree browser. `h` again folds the parent. Before, `h` did nothing
+  on a child.
+- Fold chevrons are mauve, open or folded. A folded chevron stays bold.
+- Done todos in the preview are dimmed, not struck through, as on the board.
+- The delete confirmation takes `y` only, as the tree browser's. Enter no
+  longer deletes.
+
+### Tree browser
+
+- Sections and folders show the board's mauve fold chevron in place of the
+  grey triangles.
 
 ## [0.1.0] - 2026-10-15
 

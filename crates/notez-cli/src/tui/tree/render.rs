@@ -346,10 +346,26 @@ fn row_line(
     let header_color = spec.map_or(theme::OVERLAY, section_color);
     let mut spans = vec![Span::raw(" ")];
     spans.extend(tag_field(node.flags, node.is_dir));
-    spans.push(Span::styled(
-        branch.to_string(),
-        Style::default().fg(theme::SURFACE),
-    ));
+    // A folder's fold mark is drawn apart from the dim tree lines, as the
+    // todo board draws it.
+    let g = &theme::TREE_GLYPHS;
+    let mark = match (node.is_dir, node.depth == 0, node.expanded) {
+        (false, ..) => "",
+        (true, true, true) => g.section_open,
+        (true, true, false) => g.section_closed,
+        (true, false, true) => g.folder_open,
+        (true, false, false) => g.folder_closed,
+    };
+    let lines = branch.strip_suffix(mark).unwrap_or(branch);
+    if !lines.is_empty() {
+        spans.push(Span::styled(
+            lines.to_string(),
+            Style::default().fg(theme::SURFACE),
+        ));
+    }
+    if lines.len() < branch.len() {
+        spans.push(crate::tui::todo_rows::fold_span(node.depth, !node.expanded));
+    }
     if node.depth > 0 {
         spans.push(row_badge(node, spec));
     }
@@ -1689,7 +1705,7 @@ mod tests {
         assert_eq!(cells[badge].0, Scope::Personal.icon());
         assert_eq!(cells[badge].1, Some(theme::scope_color(Scope::Personal)));
         let rest: String = cells[TREE_COL..].iter().map(|c| c.0.as_str()).collect();
-        let expected = format!("├─▾ {} ideas ", Scope::Personal.icon());
+        let expected = format!("├─\u{f078} {} ideas ", Scope::Personal.icon());
         assert!(rest.starts_with(&expected), "{rest:?}");
         assert!(rest.trim_end().ends_with('1'), "{rest:?}");
     }
@@ -1724,7 +1740,7 @@ mod tests {
                 "{word}: no second icon on the header"
             );
             let rest: String = cells[TREE_COL..].iter().map(|c| c.0.as_str()).collect();
-            let expected = format!("▼ {} {} ··", spec.icon, spec.label);
+            let expected = format!("\u{f078} {} {} ··", spec.icon, spec.label);
             assert!(rest.starts_with(&expected), "{rest:?}");
             assert!(
                 rest.trim_end().ends_with(&node.child_count.to_string()),
@@ -1922,6 +1938,37 @@ mod tests {
             .expect("name span")
     }
 
+    /// The span where a row's tree drawing starts: after the gutter, the
+    /// five tag slots and their space.
+    const BRANCH_SPAN: usize = 7;
+
+    /// A nested row's tree drawing: its dim branch lines and, on a folder,
+    /// the fold chevron in its own span, up to the badge before the name.
+    fn branch_text(line: &Line<'static>, name: usize) -> String {
+        line.spans[BRANCH_SPAN..name - 1]
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect()
+    }
+
+    #[test]
+    fn a_fold_chevron_is_mauve_open_or_folded_and_darker_one_level_down() {
+        let (sections, mut nodes) = aligned_forest();
+        let ideas = row(&nodes, "/n/personal/proj/ideas");
+        let chevron = |nodes: &[TreeNode], idx: usize| {
+            let line = line_of(&sections, nodes, idx);
+            line.spans[name_index(&line, &nodes[idx]) - 2].clone()
+        };
+        let section = line_of(&sections, &nodes, 0).spans[BRANCH_SPAN].clone();
+        assert_eq!(section.style.fg, Some(theme::MAUVE));
+        let open = chevron(&nodes, ideas);
+        assert_eq!(open.style.fg, Some(theme::mix(theme::MAUVE, theme::BASE, 0.15)));
+        nodes[ideas].expanded = false;
+        let folded = chevron(&nodes, ideas);
+        assert_eq!(folded.style.fg, open.style.fg, "the same colour folded");
+        assert!(folded.style.add_modifier.contains(Modifier::BOLD));
+    }
+
     #[test]
     fn a_nested_row_draws_its_badge_right_before_the_name_and_keeps_the_gutter() {
         let (sections, nodes) = aligned_forest();
@@ -1933,13 +1980,13 @@ mod tests {
             let badge = format!("{} ", Scope::Personal.icon());
             assert_eq!(line.spans[name - 1].content, badge, "{path}");
             assert_eq!(line.spans[name - 1].style.fg, colour, "{path}");
-            assert_eq!(line.spans[name - 2].content, aligned_branch(node), "{path}");
+            assert_eq!(branch_text(&line, name), aligned_branch(node), "{path}");
             assert_eq!(
                 line.spans[0].content, " ",
                 "{path}: the gutter keeps a blank"
             );
             assert_eq!(
-                column_of(&line, name - 2),
+                column_of(&line, BRANCH_SPAN),
                 TREE_COL,
                 "{path}: the branch follows the fixed tag field"
             );
@@ -1955,13 +2002,13 @@ mod tests {
             .to_str()
             .unwrap();
         match rel {
-            "ideas" => "├─▾ ",
-            "ideas/deep" => "│ ├─▾ ",
+            "ideas" => "├─\u{f078} ",
+            "ideas/deep" => "│ ├─\u{f078} ",
             "ideas/deep/x.md" => "│ │ └─  ",
             "ideas/a.md" => "│ └─  ",
-            "åäö" => "├─▾ ",
+            "åäö" => "├─\u{f078} ",
             "åäö/b.md" => "│ └─  ",
-            "日本語" => "└─▾ ",
+            "日本語" => "└─\u{f078} ",
             "日本語/c.md" => "  └─  ",
             other => panic!("no row {other}"),
         }
@@ -1973,26 +2020,24 @@ mod tests {
         let branch = |nodes: &[TreeNode], path: &str| {
             let idx = row(nodes, path);
             let line = line_of(&sections, nodes, idx);
-            line.spans[name_index(&line, &nodes[idx]) - 2]
-                .content
-                .to_string()
+            branch_text(&line, name_index(&line, &nodes[idx]))
         };
         assert_eq!(
             branch(&nodes, "/n/personal/proj/ideas"),
-            "├─▾ ",
+            "├─\u{f078} ",
             "a later sibling follows"
         );
         assert_eq!(
             branch(&nodes, "/n/personal/proj/日本語"),
-            "└─▾ ",
+            "└─\u{f078} ",
             "the last child"
         );
         let last = row(&nodes, "/n/personal/proj/日本語");
         nodes[last].expanded = false;
-        assert_eq!(branch(&nodes, "/n/personal/proj/日本語"), "└─▸ ", "closed");
+        assert_eq!(branch(&nodes, "/n/personal/proj/日本語"), "└─\u{f054} ", "closed");
         let ideas = row(&nodes, "/n/personal/proj/ideas");
         nodes[ideas].expanded = false;
-        assert_eq!(branch(&nodes, "/n/personal/proj/ideas"), "├─▸ ", "closed");
+        assert_eq!(branch(&nodes, "/n/personal/proj/ideas"), "├─\u{f054} ", "closed");
     }
 
     #[test]
@@ -2123,7 +2168,7 @@ mod tests {
             " ",
             " ",
             " ",
-            "▼ ",
+            "\u{f078} ",
             "\u{f007} ",
             "/n/personal/proj",
         ];
@@ -2170,7 +2215,7 @@ mod tests {
         }
         assert_eq!(
             buf[(2 + TREE_COL as u16, 1)].symbol(),
-            "▼",
+            "\u{f078}",
             "the expand mark right after the tag field"
         );
     }
@@ -2328,12 +2373,7 @@ mod tests {
     ) -> Vec<(String, Option<Color>)> {
         let idx = row(nodes, path);
         let line = line_of(sections, nodes, idx);
-        let branch = line
-            .spans
-            .iter()
-            .position(|s| s.style.fg == Some(theme::SURFACE))
-            .expect("branch");
-        line.spans[1..branch]
+        line.spans[1..BRANCH_SPAN]
             .iter()
             .map(|s| (s.content.to_string(), s.style.fg))
             .collect()
@@ -2409,7 +2449,7 @@ mod tests {
         nodes[c].flags = flags_of(&[0, 1, 2, 3, 4]);
         derive_dir_flags(&mut nodes);
         let section = render_row(line_of(&sections, &nodes, 0));
-        assert_eq!(section[TREE_COL].0, "▼");
+        assert_eq!(section[TREE_COL].0, "\u{f078}");
         assert_eq!(section[GUTTER_COL].0, " ", "{section:?}");
         assert_eq!(section[TREE_COL - 1].0, " ", "{section:?}");
         for slot in 0..TAG_FIELD_WIDTH {
@@ -2549,7 +2589,7 @@ mod tests {
                 .collect();
             assert!(!after_field.contains(['·', '●']), "{after_field:?}");
         }
-        assert_eq!(line_of(&sections, &nodes, 0).spans[7].content, "▼ ");
+        assert_eq!(line_of(&sections, &nodes, 0).spans[7].content, "\u{f078} ");
     }
 
     #[test]
