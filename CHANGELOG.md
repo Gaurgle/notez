@@ -43,6 +43,30 @@ it moves; after a move, every addition below is additive for serde.
   `core::resolve::TODO_FILE` (`"TODO.md"`) name the todos store once
   (NZ-80). Additive; no path or on-disk byte changes.
 
+### todoz board
+
+The workspace version is 0.2.1. No change to `notez-core` or to any on-disk
+format.
+
+- Bare `todoz` in a project shows every store of the project: public,
+  personal, and scratch when `.notez/` exists. A scope flag narrows the
+  board to one store. A quick add still writes to one store.
+- In the vault, with no scope flag, `todoz` opens the global board and a
+  quick add goes to the global `TODO.md`. Before, it showed three empty
+  project stores and a quick add made a `notez/` folder in the vault.
+- The preview pane is a card drawn from the board's rows: scope chip, file
+  progress bar, a meter for the selected main task, and the todos as a tree
+  that follows the board's folds. It shows a check before the board saves.
+  It does not show free text of a `TODO.md`.
+- Progress rolls up: a main task is the mean of its subtasks, and a subtask
+  with subtasks of its own is the mean of those.
+- The preview animates: the highlight glides, a new file fades in, and the
+  bars fill.
+- The list has one fold chevron for headers and parents, darker per level.
+  A folded parent shows `+N` hidden subtasks. A selected main task shows
+  its progress in the bottom border.
+- `a` on a parent says why it does nothing: a parent follows its subtasks.
+
 ## [0.1.0] - 2026-10-15
 
 First versioned release. Everything below shipped before versioning began.

@@ -11,7 +11,7 @@ the lines before a file's `mod tests`.
 
 ## Overview
 
-One Cargo workspace, two crates, one version (`0.2.0`, `docs/versioning.md`):
+One Cargo workspace, two crates, one version (`0.2.1`, `docs/versioning.md`):
 
 - `crates/notez-core`: the engine. Scopes, project discovery, config and
   registry, note aggregation, frontmatter and dates, todos, tags, search,
