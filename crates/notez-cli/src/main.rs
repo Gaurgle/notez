@@ -152,8 +152,7 @@ fn main() -> ExitCode {
                 (None, SyncState::Off)
             };
             let warning = footer_warning(stop.as_deref());
-            // Bare `todoz` in a project shows every store; a flag narrows it.
-            let all_stores = in_project && !has_scope_flag;
+            let (scope, all_stores) = todo_view(scope, has_scope_flag, project.as_ref(), &config);
             let result =
                 commands::todo::run(item, scope, all_stores, &config, warning.as_deref(), state);
             synced_after(result, &config, sync && interactive, stop.as_deref())
@@ -399,6 +398,30 @@ fn finish(result: anyhow::Result<()>) -> ExitCode {
 
 fn load_config() -> anyhow::Result<Config> {
     Config::load()
+}
+
+/// The scope `todo` runs in, and whether its board shows every store of
+/// the project. Bare `todoz` in a project shows all its stores, and a scope
+/// flag narrows the board to one. The vault at `notez_root` is a git
+/// repository but no project: with no flag, `todoz` there opens the global
+/// board and a quick add goes to the global list, as outside git. Paths
+/// are compared canonicalized, as [`ProjectRegistry::register_discovered`]
+/// compares them.
+fn todo_view(
+    scope: Scope,
+    has_scope_flag: bool,
+    project: Option<&Project>,
+    config: &Config,
+) -> (Scope, bool) {
+    if has_scope_flag {
+        return (scope, false);
+    }
+    let canonical = |p: &std::path::Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    match project {
+        Some(p) if canonical(&p.root) == canonical(&config.notez_root_path()) => (Scope::Global, false),
+        Some(_) => (scope, true),
+        None => (scope, false),
+    }
 }
 
 /// Add the repository notez runs in to this machine's registry when it has
@@ -891,6 +914,30 @@ mod tests {
         let hint = action.map(|action| fallback_hint(&action, scope, config));
         std::env::set_current_dir(saved).unwrap();
         hint.unwrap()
+    }
+
+    #[test]
+    fn todo_in_the_vault_is_the_global_board_and_list() {
+        let vault = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        git(vault.path(), &["init", "-q"]);
+        git(repo.path(), &["init", "-q"]);
+        let sub = vault.path().join("reference");
+        std::fs::create_dir(&sub).unwrap();
+        let config = config_for(vault.path());
+        let in_vault = Project::try_detect_from(&sub);
+        let in_repo = Project::try_detect_from(repo.path());
+        assert!(in_vault.is_some() && in_repo.is_some());
+
+        // The vault is no project: bare `todoz` there is the global board,
+        // and a quick add goes to the global list.
+        assert_eq!(todo_view(Scope::Public, false, in_vault.as_ref(), &config), (Scope::Global, false));
+        // A scope flag is still obeyed there.
+        assert_eq!(todo_view(Scope::Local, true, in_vault.as_ref(), &config), (Scope::Local, false));
+        // A project shows all its stores; a flag narrows it; outside git, global.
+        assert_eq!(todo_view(Scope::Public, false, in_repo.as_ref(), &config), (Scope::Public, true));
+        assert_eq!(todo_view(Scope::Personal, true, in_repo.as_ref(), &config), (Scope::Personal, false));
+        assert_eq!(todo_view(Scope::Global, false, None, &config), (Scope::Global, false));
     }
 
     /// Run `check` with a vault config, a cwd outside git and a fresh repo.

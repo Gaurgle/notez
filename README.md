@@ -50,7 +50,9 @@ without opening it. Bare `todoz` in a project shows all of the project's
 stores, each in its own section: public, personal, and scratch when `.notez/`
 exists. `-p` or `-l` narrows the board to that one store. A quick add still
 writes to one store: public by default, personal with `-p`. Personal todos
-live in the vault, so the combined view never commits them. A section
+live in the vault, so the combined view never commits them. The vault is a
+git repository but no project: with no scope flag, `todoz` there opens the
+global board and a quick add goes to the global list. A section
 header or parent todo shows a chevron that folds and unfolds it, a shade
 darker at each level down. A folded parent shows `+N`,
 the count of subtasks it hides. On a main todo with subtasks, the list's
