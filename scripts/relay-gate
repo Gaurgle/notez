@@ -21,7 +21,11 @@
 #     origin/<integration branch>, and touches no guarded file (dependencies,
 #     lockfiles, CI) unless --guarded-approved;
 #   - every CI run at HEAD finished green or skipped, and there is at least
-#     one, unless --skip-ci-check;
+#     one, unless --skip-ci-check. When the CI workflow skips docs-only
+#     pushes (a `paths-ignore` in .github/workflows), a HEAD without runs
+#     also holds if every file changed since the newest branch commit with
+#     green runs (or since the merge base, when no commit has runs) is a
+#     docs path: a root *.md file, docs/, notez/ or .claude/;
 #   - origin/<integration branch> is still <verified-on>: nothing landed
 #     after the combined checks.
 #
@@ -117,20 +121,50 @@ else
   sed 's/^/        /' <<<"$guarded"
 fi
 
+ci_runs() {
+  (cd "$wt" && gh run list --commit "$1" --json workflowName,status,conclusion \
+    --jq '.[] | "\(.workflowName): \(.status)/\(.conclusion)"' 2>/dev/null)
+}
+ci_green() { ! grep -qvE ': completed/(success|skipped)$' <<<"$1"; }
+# docs_only <from> <to>: every file changed between the two is a path the
+# CI workflow skips. Only when a workflow declares paths-ignore at all.
+docs_only() {
+  grep -qs 'paths-ignore' "$wt"/.github/workflows/*.yml "$wt"/.github/workflows/*.yaml || return 1
+  local files
+  files=$(git -C "$wt" diff --name-only "$1" "$2") || return 1
+  [ -n "$files" ] && ! grep -qvE '^([^/]+\.md|docs/.*|notez/.*|\.claude/.*)$' <<<"$files"
+}
+
 if $skip_ci; then
   ok "CI not checked (--skip-ci-check)"
 else
-  runs=$(cd "$wt" && gh run list --commit "$head" --json workflowName,status,conclusion \
-    --jq '.[] | "\(.workflowName): \(.status)/\(.conclusion)"' 2>/dev/null) || runs="unavailable"
+  # The newest branch commit that has CI runs: HEAD itself, unless HEAD's
+  # push changed only docs paths and CI skipped it.
+  ran_at="" runs=""
+  for c in $(git -C "$wt" rev-list "$base..$head"); do
+    runs=$(ci_runs "$c") || { runs="unavailable"; break; }
+    [ -n "$runs" ] && { ran_at=$c; break; }
+  done
   if [ "$runs" = "unavailable" ]; then
-    fail "CI at HEAD unreadable (gh run list failed)"
-  elif [ -z "$runs" ]; then
-    fail "no CI run at HEAD yet"
-  elif grep -qvE ': completed/(success|skipped)$' <<<"$runs"; then
-    fail "CI at HEAD is not green:"
-    sed 's/^/        /' <<<"$runs"
+    fail "CI unreadable (gh run list failed)"
+  elif [ "$ran_at" = "$head" ]; then
+    if ci_green "$runs"; then
+      ok "CI green at HEAD ($(wc -l <<<"$runs" | tr -d ' ') runs)"
+    else
+      fail "CI at HEAD is not green:"
+      sed 's/^/        /' <<<"$runs"
+    fi
+  elif [ -n "$ran_at" ] && docs_only "$ran_at" "$head"; then
+    if ci_green "$runs"; then
+      ok "no CI run at HEAD: commits after ${ran_at:0:12} change only docs paths, which CI skips, and CI is green there"
+    else
+      fail "CI at ${ran_at:0:12} (the last commit CI ran on) is not green:"
+      sed 's/^/        /' <<<"$runs"
+    fi
+  elif [ -z "$ran_at" ] && docs_only "$base" "$head"; then
+    ok "no CI run at HEAD: the ticket changes only docs paths, which CI skips"
   else
-    ok "CI green at HEAD ($(wc -l <<<"$runs" | tr -d ' ') runs)"
+    fail "no CI run at HEAD yet"
   fi
 fi
 

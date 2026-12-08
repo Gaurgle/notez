@@ -1,4 +1,4 @@
-<!-- relay-template: 0.9.1; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
+<!-- relay-template: 0.9.2; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
 <!-- relay-board: owner=Gaurgle project=2 prefix=NZ -->
 # Agent workflow (Relay)
 
@@ -179,34 +179,41 @@ one with the baton released, writes. The baton stays the lead's alone.
 | Role | Claude | Codex | Effort |
 |---|---|---|---|
 | Lead | `fable` | the `relay-lead` profile (top model; Astra at setup) | high |
-| Worker, reviewer | `opus` | the workhorse model (Sol at setup) | medium |
-| Small | `sonnet` | the light model (Luna at setup) | medium |
+| Worker, reviewer | `opus` | the workhorse model (Sol at setup) | medium (fallback; tier per dispatch) |
+| Small | `sonnet` | the light model (Luna at setup) | low (fallback; tier per dispatch) |
 
 Claude roles use aliases, so they follow the newest model in each family. A
 Codex lead starts with `codex -p relay-lead`, whose profile names the current
 top model. Never substitute a model silently. If one is unavailable or limited, report it
 and ask the owner for routing. Never switch to API billing or paid credits.
 
-**Choosing per dispatch.** The lead's row is fixed. The worker, reviewer and
-small rows are defaults, and the lead may pick another model and effort for
-each dispatch with the Agent tool's `model` and `effort` overrides; this
-paragraph is the instruction that permits them. The usual mistake is more
-model than the ticket needs, so start from the lightest that fits:
+**Choosing per dispatch.** The lead and architect rows are fixed. Every
+dispatch of a worker, reviewer or small agent picks one tier and passes its
+model and effort through the Agent tool's `model` and `effort` parameters.
+This paragraph is the explicit instruction to set both on every such
+dispatch; never leave them to the agent file. The usual mistake is more
+model than the ticket needs, so start from the lightest tier that fits:
 
-- Mechanical work on named paths with no design (a rename, config, docs, a
-  known one-line fix): small on `haiku` or `sonnet`, effort `low`.
-- A normal bounded ticket: the defaults.
-- Invariants, concurrency, security, migrations, spec-first or investigation
-  tickets, or rework after a rejected review: worker at effort `high`.
-  `opus` covers nearly all of these; a `fable` worker is a rare exception
-  whose reason the dispatch names.
-- The reviewer never goes below its default; raise it to `high` with the
-  worker.
+| Tier | Claude `model`, `effort` | Codex | When |
+|---|---|---|---|
+| light | `sonnet` (or `haiku`), `low` | the light model | Mechanical work on named paths with no design: a rename, config, docs, a known one-line fix |
+| standard | `opus`, `medium` | the workhorse model | A normal bounded ticket |
+| hard | `opus`, `high` | the workhorse model, high | Invariants, concurrency, security, migrations, spec-first or investigation tickets, and rework after a rejected review |
+| exceptional | `fable`, `high` | the top model | Rare; the dispatch names the reason |
 
-This is judgment, not a rule to apply mechanically. Name the choice and a
-few words of reason in the handoff's `Model:` line, and record it in the
-metrics line as `alias:effort`, so `scripts/relay-retro` shows whether the
-picks paid off. Workers never dispatch, so the choice is the lead's.
+- The reviewer is never below `standard`, and never below the tier of the
+  worker whose diff it reviews.
+- A ticket that turns out harder than its tier is re-dispatched one tier up
+  ("Decision ladder"), never continued on the lighter one.
+- The agent files hold the fallback for a dispatch without overrides
+  (`standard` for worker and reviewer, `light` for small). On Claude,
+  `hooks/relay-dispatch-guard.py` in claude-config refuses such a dispatch
+  from a lead started with `relay`; a Codex lead follows the table by hand.
+
+Name the tier and a few words of reason in the handoff's `Model:` line, and
+record it in the metrics line as `models <worker tier>/<reviewer tier>`, so
+`scripts/relay-retro` groups the results by tier and shows whether the picks
+paid off. Workers never dispatch, so the choice is the lead's.
 
 **Decision ladder.** A lighter model saves tokens only if it does not cost
 the owner attention. Agents never ask the owner; questions climb one rung at
@@ -346,7 +353,7 @@ Every piece of Relay state has one home, chosen by when it is read:
 
 
 ```text
-<ticket>: review <accepted first | evidence n | changes n>; fix cycles <n>; owner decisions <n>; worker <min>; review <min>; models <worker alias:effort>/<reviewer alias:effort>; usage <worker tokens; reviewer tokens | not read>
+<ticket>: review <accepted first | evidence n | changes n>; fix cycles <n>; owner decisions <n>; worker <min>; review <min>; models <worker tier>/<reviewer tier>; usage <worker tokens; reviewer tokens | not read>
 ```
 
 
@@ -409,7 +416,11 @@ Where the policy above explicitly delegates direct integration, the lead may
 merge a ticket branch into `main` and push when all hold:
 
 - A separate reviewer session accepted the exact diff that was committed.
-- CI is green on the pushed ticket branch at that commit.
+- CI is green on the pushed ticket branch at that commit. Where the CI
+  workflow skips docs-only pushes (`paths-ignore`), a commit without a run
+  also holds when everything it adds after the last green commit, or the
+  whole ticket, touches only root `*.md` files, `docs/`, `notez/` or
+  `.claude/`.
 - The checks below pass on the combined result with current `main`.
 - The ticket changes no dependency, CI config, persistence format or external
   contract, unless the owner approved that for this ticket.
@@ -420,8 +431,9 @@ The first four are checked by a script, not by reading:
 `scripts/relay-gate <worktree> <accepted diff id> <verified-on>`, where
 `<verified-on>` is the `main` commit the combined checks ran on.
 It proves the committed tree is the accepted diff id, the pushed branch is that
-commit, scope and guarded files hold, CI at that commit is green and nothing
-landed after the combined checks. Merge only on exit 0, and record its
+commit, scope and guarded files hold, CI at that commit is green (or the
+commits CI skipped change only docs paths) and nothing landed after the
+combined checks. Merge only on exit 0, and record its
 result as the gate in the ticket record. `--guarded-approved` only with the
 owner's ruling on the issue; `--skip-ci-check` only when the policy records
 no CI. Formats, external contracts and owner-look acceptance stay the lead's
@@ -475,7 +487,7 @@ and escalate to a boss.
 ```text
 Ticket: <ID and full ticket body or path>
 Role: implementation / measurement / investigation
-Model: <explicit model and effort>
+Model: <tier (light | standard | hard | exceptional), its model and effort, a few words of reason>
 Base commit: <SHA>
 Branch: <ticket branch>
 Worktree: <absolute path>

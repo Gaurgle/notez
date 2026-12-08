@@ -64,7 +64,7 @@ it. Keep it small:
 - Deliver the smallest change that satisfies the acceptance criteria. No
   drive-by refactors, no speculative options.
 - If your change takes a file past the size limit in the repo's code rules
-  (default about 1200 production lines), or grows one already past it,
+  (default about 500 production lines), or grows one already past it,
   report it under `Structure` with the seam you would split along. Do not
   split it in this ticket.
 - Never edit, delete or disable an existing test to make code pass.

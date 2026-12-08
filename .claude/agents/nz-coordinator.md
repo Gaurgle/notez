@@ -69,9 +69,11 @@ applies; the same section says when it surveys and checks branches.
    conflicted files; the script then judges the staged tree against
    `MERGE_HEAD` by itself.
 2. Fill the worker template from `docs/agent-workflow.md` and dispatch
-   `nz-worker` (or `nz-small` for a truly small task), with
-   the model and effort the ticket needs ("Choosing per dispatch" in
-   `docs/agent-workflow.md`; lighter is often right). Their questions come
+   `nz-worker` (or `nz-small` for a truly small task). Pick a
+   tier for every worker, small and reviewer dispatch and pass its `model`
+   and `effort` explicitly ("Choosing per dispatch" in
+   `docs/agent-workflow.md`; lighter is often right; the reviewer never below
+   the worker's tier). Their questions come
    to you, not Andreas: rule them, or re-dispatch heavier ("Decision
    ladder" in the same file). Pass the
    ticket, base, branch, absolute worktree path and allowed files, not this
