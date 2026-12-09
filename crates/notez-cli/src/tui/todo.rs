@@ -100,7 +100,7 @@ const TODO_KEYS: &[KeyHint] = &[
     key("f", "focus", "focus the current section (again to leave)", theme::GREEN, Group::View, BOARD, Slot::Priority(5), Some(Toggle::Focus)),
     key("v", "view all", "expand all / collapse all", theme::SAPPHIRE, Group::View, BOARD, Slot::Priority(10), Some(Toggle::ExpandAll)),
     key("R", "reload", "reload the board from disk, saving unsaved edits first (it also reloads by itself, within 2 s of idle, when a shown TODO.md changes, unless it has unsaved edits here)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
-    key("g", "git sync", "sync the vault now, as quitting does: save edits, commit, pull, push (in the background; the header shows syncing, then the result, and the board reloads if a shown TODO.md changed)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
+    key("S", "sync", "sync the vault now, as quitting does: save edits, commit, pull, push (in the background; the header shows syncing, then the result, and the board reloads if a shown TODO.md changed)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
     // The pane keys; in the footer only while the preview is open, see
     // `todo_keys`.
     key(PREVIEW_KEY, "preview", "show / hide the preview of the selected todo's TODO.md (open at start from 120 columns)", theme::LAVENDER, Group::View, BOARD, Slot::HelpOnly, None),
@@ -3154,7 +3154,7 @@ fn event_loop(
                 cursor_pos = search_buffer.len();
             }
 
-            KeyCode::Char('g') => {
+            KeyCode::Char(footer::SYNC_KEY) => {
                 let started = match vault_sync.refusal() {
                     Some(why) => Err(why.message().to_string()),
                     None => save_before_sync(&items, &mut dirty, &mut held, &mut probe, todo::save_todos_for)
@@ -4810,12 +4810,16 @@ mod tests {
     }
 
     #[test]
-    fn sync_key_is_listed_once_for_the_board_and_in_its_help() {
-        let rows: Vec<usize> = (0..TODO_KEYS.len()).filter(|&i| TODO_KEYS[i].key == "g").collect();
+    fn sync_key_is_shift_s_listed_once_for_the_board_and_in_its_help() {
+        assert_eq!(footer::SYNC_KEY, 'S');
+        let sync = footer::SYNC_KEY.to_string();
+        let rows: Vec<usize> = (0..TODO_KEYS.len()).filter(|&i| TODO_KEYS[i].key == sync).collect();
         assert_eq!(rows.len(), 1);
-        let g = &TODO_KEYS[rows[0]];
-        assert_eq!((g.group, g.modes, g.slot), (Group::View, BOARD, Slot::HelpOnly));
+        let s = &TODO_KEYS[rows[0]];
+        assert_eq!((s.group, s.modes, s.slot), (Group::View, BOARD, Slot::HelpOnly));
+        assert!(s.help.starts_with("sync the vault now"), "{}", s.help);
         assert!(help::rows(TODO_KEYS).contains(&help::Row::Key(rows[0])));
+        assert!(!TODO_KEYS.iter().any(|k| k.key == "g"), "g is unbound");
     }
 
     #[test]

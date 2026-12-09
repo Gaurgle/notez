@@ -390,12 +390,12 @@ pub(super) fn answer_bulk_delete(
     })
 }
 
-// --- Bulk move and set scope ---
+// --- Bulk move ---
 //
-// With rows marked, `m` and `S` open their prompt once for the
-// [`action_set`]. The prompt is the first item's, so `Tab` cycles that
-// item's project's scopes; one prompt per item, as `m` or `S` would open it
-// on that row, keeps what each item needs. The whole set is resolved before
+// With rows marked, `m` opens its prompt once for the [`action_set`]. The
+// prompt is the first item's, so `Tab` cycles that item's project's scopes;
+// one prompt per item, as `m` would open it on that row, keeps what each
+// item needs. The whole set is resolved before
 // anything moves and refused as a whole on the first problem; the moves
 // then run one by one, a failure leaving its item in place, followed by one
 // rebuild.
@@ -417,68 +417,56 @@ fn marked_name(node: &TreeNode, sections: &[SectionSpec]) -> String {
     }
 }
 
-/// What `m` (`fixed` false) or `S` (`fixed` true) does with rows marked:
-/// [`bulk_move_request`], except that a set holding a store folder is
-/// refused whole ([`marked_store_folder`]).
+/// What `m` does with rows marked: [`bulk_move_request`], except that a set
+/// holding a store folder is refused whole ([`marked_store_folder`]).
 pub(super) fn bulk_move_open(
     nodes: &[TreeNode],
     sections: &[SectionSpec],
     marks: &HashSet<PathBuf>,
     ctx: &TreeContext,
-    fixed: bool,
     config: &Config,
 ) -> std::result::Result<(MovePrompt, Vec<MovePrompt>), String> {
-    let (prompt, items) = bulk_move_request(nodes, sections, marks, ctx, fixed)?;
-    match marked_store_folder(nodes, sections, marks, config, prompt.verb()) {
+    let (prompt, items) = bulk_move_request(nodes, sections, marks, ctx)?;
+    match marked_store_folder(nodes, sections, marks, config, "move") {
         Some(message) => Err(message),
         None => Ok((prompt, items)),
     }
 }
 
-/// What `m` (`fixed` false) or `S` (`fixed` true) opens with rows marked:
-/// the shared prompt and one prompt per item of the [`action_set`], in tree
+/// What `m` opens with rows marked: the shared prompt and one prompt per item of the [`action_set`], in tree
 /// order. `Err` is the footer message: the guard refusal of the first item
 /// [`open_move`] refuses (a docs row, a folder holding a section), its name
-/// in front, or `<verb>: marked items span projects` when the items do not
+/// in front, or `move: marked items span projects` when the items do not
 /// all offer the same project's scopes.
 pub(super) fn bulk_move_request(
     nodes: &[TreeNode],
     sections: &[SectionSpec],
     marks: &HashSet<PathBuf>,
     ctx: &TreeContext,
-    fixed: bool,
 ) -> std::result::Result<(MovePrompt, Vec<MovePrompt>), String> {
     let rows = action_set(marks, nodes);
     let mut items = Vec::new();
     for &i in &rows {
-        match open_move(nodes, sections, Some(i), ctx, fixed) {
+        match open_move(nodes, sections, Some(i), ctx) {
             Ok(item) => items.push(item),
             Err(refusal) => return Err(format!("{}: {refusal}", marked_name(&nodes[i], sections))),
         }
     }
-    let prompt =
-        open_move(nodes, sections, rows.first().copied(), ctx, fixed).map_err(str::to_string)?;
+    let prompt = open_move(nodes, sections, rows.first().copied(), ctx).map_err(str::to_string)?;
     if items
         .iter()
         .any(|item| item.scope.project != prompt.scope.project)
     {
-        return Err(format!("{}: marked items span projects", prompt.verb()));
+        return Err("move: marked items span projects".to_string());
     }
     Ok((prompt, items))
 }
 
 /// The prompt that leads the footer for a marked set: `move <n> items to
-/// <scope>/<folder>_`, or `set scope of <n> items: <scope> (Tab cycles,
-/// Enter applies)`.
+/// <scope>/<folder>_`.
 pub(super) fn bulk_move_lead(prompt: &MovePrompt, count: usize) -> Vec<Span<'static>> {
     let items = count_of(count, "item");
     let label = &prompt.scope.target.label;
-    if prompt.fixed {
-        return vec![Span::styled(
-            format!(" set scope of {items}: {label} (Tab cycles, Enter applies)"),
-            Style::default().fg(theme::MAUVE),
-        )];
-    }
     vec![
         Span::styled(
             format!(" move {items} to {label}/"),
@@ -493,8 +481,7 @@ pub(super) fn bulk_move_lead(prompt: &MovePrompt, count: usize) -> Vec<Span<'sta
 }
 
 /// A resolved bulk move: one plan per item that moves, in tree order, and
-/// the destination as the question names it (the scope and typed folder for
-/// `m`, the scope alone for `S`, where each item keeps its own folder).
+/// the destination as the question names it (the scope and typed folder).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct BulkMovePlan {
     pub(super) plans: Vec<MovePlan>,
@@ -528,34 +515,22 @@ impl BulkMovePlan {
 
 /// Resolve `Enter` in the bulk prompt for `items` (see
 /// [`bulk_move_request`]). Nothing on disk is touched. Each item goes to
-/// `<destination folder>/<its own name>`: the typed folder for `m`, its own
-/// folder under the chosen scope for `S`. An item already at its
-/// destination is left out; `Ok(None)` when that leaves nothing for `S`
-/// (`Enter` on the scope every item is in). `Err` is the footer message for
-/// the first problem in tree order, and refuses the whole set: a folder
-/// [`resolve_folder`] refuses, a folder going inside itself or inside
-/// another marked folder, two items with the same destination name, an
-/// existing destination, or (`m` only) nothing left to move.
+/// `<typed folder>/<its own name>`. An item already at its destination is
+/// left out. `Err` is the footer message for the first problem in tree
+/// order, and refuses the whole set: a folder [`resolve_folder`] refuses, a
+/// folder going inside itself or inside another marked folder, two items
+/// with the same destination name, an existing destination, or nothing left
+/// to move.
 pub(super) fn resolve_bulk_move(
     prompt: &MovePrompt,
     items: &[MovePrompt],
     roots: &NewNoteRoots,
-) -> std::result::Result<Option<BulkMovePlan>, String> {
-    let verb = prompt.verb();
+) -> std::result::Result<BulkMovePlan, String> {
+    let verb = "move";
     let target = &prompt.scope.target;
-    let display = if prompt.fixed {
-        target.label.clone()
-    } else {
-        resolve_folder(verb, target, &prompt.scope.buffer, roots)?.1
-    };
+    let (dir, display) = resolve_folder(verb, target, &prompt.scope.buffer, roots)?;
     let mut plans: Vec<MovePlan> = Vec::new();
     for item in items {
-        let buffer = if prompt.fixed {
-            &item.scope.buffer
-        } else {
-            &prompt.scope.buffer
-        };
-        let (dir, shown) = resolve_folder(verb, target, buffer, roots)?;
         let name = file_name_of(&item.src);
         let dst = dir.join(&name);
         if dst == item.src {
@@ -569,7 +544,7 @@ pub(super) fn resolve_bulk_move(
             .find(|o| o.notes.is_some() && dst.starts_with(&o.src))
         {
             return Err(format!(
-                "{verb}: {shown}/{name} is inside the marked folder {}/",
+                "{verb}: {display}/{name} is inside the marked folder {}/",
                 holder.rel
             ));
         }
@@ -577,7 +552,7 @@ pub(super) fn resolve_bulk_move(
             return Err(format!("{verb}: two marked items are named {name}"));
         }
         if std::fs::symlink_metadata(&dst).is_ok() {
-            return Err(format!("{verb}: {shown}/{name} already exists"));
+            return Err(format!("{verb}: {display}/{name} already exists"));
         }
         plans.push(MovePlan {
             src: item.src.clone(),
@@ -586,17 +561,14 @@ pub(super) fn resolve_bulk_move(
             from: item.from,
             to: target.scope,
             to_root: target.dir.clone(),
-            display: shown,
+            display: display.clone(),
             notes: item.notes,
         });
     }
-    if !plans.is_empty() {
-        Ok(Some(BulkMovePlan { plans, display }))
-    } else if prompt.fixed {
-        Ok(None)
-    } else {
-        Err(format!("{verb}: the marked items are already in {display}"))
+    if plans.is_empty() {
+        return Err(format!("{verb}: the marked items are already in {display}"));
     }
+    Ok(BulkMovePlan { plans, display })
 }
 
 /// The bulk move confirmation that leads the footer while it is open.
@@ -1214,7 +1186,6 @@ mod tests {
             Mode::ConfirmDelete,
             Mode::VimCommand,
             Mode::Move,
-            Mode::SetScope,
             Mode::ConfirmMove,
         ] {
             assert!(
@@ -1275,7 +1246,7 @@ mod tests {
         );
     }
 
-    // --- Marks: bulk move and set scope ---
+    // --- Marks: bulk move ---
 
     #[test]
     fn bulk_move_across_scopes_lands_each_item_under_its_own_name_and_the_tags_follow() {
@@ -1296,7 +1267,7 @@ mod tests {
         ];
         let initial = final_maps(&forest, &[], &[], &roots);
 
-        let (prompt, items) = bulk_move_at(&forest, &ctx, &marked, false).unwrap();
+        let (prompt, items) = bulk_move_at(&forest, &ctx, &marked).unwrap();
         assert_eq!(
             items.iter().map(|i| i.src.clone()).collect::<Vec<_>>(),
             vec![marked[2].clone(), marked[0].clone(), marked[1].clone()],
@@ -1317,9 +1288,7 @@ mod tests {
             "{rendered}"
         );
 
-        let plan = bulk_move_plan(&forest, &ctx, &marked, Scope::Public, "plans")
-            .unwrap()
-            .expect("a move");
+        let plan = bulk_move_plan(&forest, &ctx, &marked, Scope::Public, "plans").unwrap();
         let dst = public.join("plans");
         assert_eq!(
             plan.plans.iter().map(|p| p.dst.clone()).collect::<Vec<_>>(),
@@ -1439,39 +1408,17 @@ mod tests {
 
         let docs = public.parent().unwrap().join("docs/d.md");
         let opened =
-            bulk_move_at(&forest, &ctx, &[personal.join("c.md"), docs.clone()], false).err();
+            bulk_move_at(&forest, &ctx, &[personal.join("c.md"), docs.clone()]).err();
         assert_eq!(
             opened.as_deref(),
             Some(format!("d.md: {DOCS_MOVE}").as_str())
-        );
-        let opened = bulk_move_at(&forest, &ctx, &[docs], true).err();
-        assert_eq!(
-            opened.as_deref(),
-            Some(format!("d.md: {DOCS_SET_SCOPE}").as_str())
         );
 
         let mut sections = move_sections(&roots);
         sections[3].project = Some("other".to_string());
         let other = forest_of(sections);
-        let opened = bulk_move_at(
-            &other,
-            &ctx,
-            &[personal.join("c.md"), local.join("c.md")],
-            false,
-        )
-        .err();
+        let opened = bulk_move_at(&other, &ctx, &[personal.join("c.md"), local.join("c.md")]).err();
         assert_eq!(opened.as_deref(), Some("move: marked items span projects"));
-        let opened = bulk_move_at(
-            &other,
-            &ctx,
-            &[personal.join("c.md"), local.join("c.md")],
-            true,
-        )
-        .err();
-        assert_eq!(
-            opened.as_deref(),
-            Some("set scope: marked items span projects")
-        );
 
         assert_eq!(disk_entries(dir.path()), before, "nothing moved");
     }
@@ -1488,9 +1435,7 @@ mod tests {
             store_of(&roots, Scope::Public),
         );
         let marked = [personal.join("ideas/a.md"), public.join("c.md")];
-        let plan = bulk_move_plan(&forest, &ctx, &marked, Scope::Personal, "plans")
-            .unwrap()
-            .unwrap();
+        let plan = bulk_move_plan(&forest, &ctx, &marked, Scope::Personal, "plans").unwrap();
         std::fs::write(personal.join("plans/a.md"), "appeared meanwhile").unwrap();
 
         let outcome = apply_bulk_move(
@@ -1544,125 +1489,5 @@ mod tests {
             "the moved item's tags follow"
         );
         assert_eq!(maps[&public].get("c.md"), None);
-    }
-
-    #[test]
-    fn bulk_set_scope_keeps_each_items_folder_and_lists_each_transition_once() {
-        let (dir, _notez, roots) = move_fixture();
-        let (personal, public, local) = (
-            store_of(&roots, Scope::Personal),
-            store_of(&roots, Scope::Public),
-            store_of(&roots, Scope::Local),
-        );
-        std::fs::write(personal.join("ideas/s.md"), "# s\n").unwrap();
-        std::fs::write(public.join("plans/p.md"), "# p\n").unwrap();
-        std::fs::write(local.join("ideas/l.md"), "# l\n").unwrap();
-        std::fs::create_dir_all(personal.join("only")).unwrap();
-        std::fs::write(personal.join("only/z.md"), "# z\n").unwrap();
-        let rebuild = || Ok(move_sections(&roots));
-        let ctx = move_ctx(&roots);
-        let mut forest = forest_of(move_sections(&roots));
-        let (mut retired, mut carried) = (Vec::new(), Vec::new());
-        for (path, flags) in [
-            (personal.join("ideas/s.md"), 7),
-            (public.join("plans/p.md"), 3),
-        ] {
-            let i = row(&forest.nodes, path_str(&path));
-            forest.nodes[i].flags = flags;
-        }
-        let initial = final_maps(&forest, &[], &[], &roots);
-        let enter = |paths: &[PathBuf], scope: Scope| {
-            let (mut prompt, items) = bulk_move_at(&forest, &ctx, paths, true).unwrap();
-            for code in [KeyCode::Char('z'), KeyCode::Backspace] {
-                type_into_move(&mut prompt, code);
-            }
-            tab_to(&mut prompt, scope, &ctx);
-            resolve_bulk_move(&prompt, &items, &ctx.new_note_roots)
-        };
-
-        let before = disk_entries(dir.path());
-        let all_personal = [personal.join("ideas/a.md"), personal.join("c.md")];
-        assert_eq!(
-            enter(&all_personal, Scope::Personal),
-            Ok(None),
-            "Enter on the scope every item is in"
-        );
-        assert_eq!(
-            enter(
-                &[personal.join("only/z.md"), personal.join("c.md")],
-                Scope::Public
-            )
-            .unwrap_err(),
-            "set scope: no folder public (committed with the project)/only"
-        );
-        assert_eq!(
-            enter(
-                &[personal.join("ideas/s.md"), personal.join("ideas/a.md")],
-                Scope::Local
-            )
-            .unwrap_err(),
-            "set scope: local scratch/ideas/a.md already exists"
-        );
-        assert_eq!(disk_entries(dir.path()), before, "nothing moved");
-
-        let marked = [
-            personal.join("ideas/s.md"),
-            public.join("plans/p.md"),
-            local.join("ideas/l.md"),
-        ];
-        let (prompt, items) = bulk_move_at(&forest, &ctx, &marked, true).unwrap();
-        assert_eq!(
-            text_of(&Line::from(bulk_move_lead(&prompt, items.len()))),
-            " set scope of 3 items: personal (Tab cycles, Enter applies)"
-        );
-        let plan = enter(&marked, Scope::Local).unwrap().expect("a move");
-        assert_eq!(
-            plan.plans.iter().map(|p| p.dst.clone()).collect::<Vec<_>>(),
-            vec![local.join("ideas/s.md"), local.join("plans/p.md")],
-            "each keeps its folder; the item already in local scratch stays"
-        );
-        assert_eq!(
-            plan.question(),
-            "move 2 items to local scratch? (it stays in the repository's git history) \
-             (scratch is not synced and not recoverable) \
-             (it leaves the vault; the deletion syncs on exit) y/n"
-        );
-
-        let outcome = apply_bulk_move(
-            &mut forest,
-            &mut retired,
-            &mut carried,
-            &plan.plans,
-            &ctx.new_note_roots,
-            &rebuild,
-        );
-        assert_eq!(outcome.message, "moved 2");
-        assert!(
-            local.join("ideas/s.md").is_file()
-                && local.join("plans/p.md").is_file()
-                && local.join("ideas/l.md").is_file()
-        );
-        assert!(!marked[0].exists() && !marked[1].exists());
-        assert_eq!(
-            forest.nodes[outcome.row.unwrap()].path,
-            local.join("ideas/s.md")
-        );
-
-        let notez_tags = move_tag_root(&roots, Scope::Global);
-        let mut expected = initial.clone();
-        expected
-            .get_mut(&notez_tags)
-            .unwrap()
-            .remove("personal/proj/ideas/s.md");
-        expected.get_mut(&public).unwrap().remove("plans/p.md");
-        expected
-            .get_mut(&local)
-            .unwrap()
-            .insert("ideas/s.md".to_string(), 7);
-        expected
-            .get_mut(&local)
-            .unwrap()
-            .insert("plans/p.md".to_string(), 3);
-        assert_eq!(final_maps(&forest, &retired, &carried, &roots), expected);
     }
 }

@@ -172,8 +172,8 @@ pub(super) fn event_loop(
             Mode::ConfirmDelete
         } else if confirm_move.is_some() || confirm_bulk_move.is_some() {
             Mode::ConfirmMove
-        } else if let Some(prompt) = &move_prompt {
-            if prompt.fixed { Mode::SetScope } else { Mode::Move }
+        } else if move_prompt.is_some() {
+            Mode::Move
         } else if new_note.is_some() {
             Mode::NewItem
         } else {
@@ -641,20 +641,13 @@ pub(super) fn event_loop(
                     }
                     _ if move_prompt.is_some() => {
                         let prompt = move_prompt.as_ref().expect("checked by the guard");
-                        let mode = if prompt.fixed {
-                            Mode::SetScope
-                        } else {
-                            Mode::Move
-                        };
                         if let Some(items) = &move_set {
                             lead_with_hints(
                                 bulk_move_lead(prompt, items.len()),
-                                mode,
+                                Mode::Move,
                                 &toggles,
                                 width,
                             )
-                        } else if prompt.fixed {
-                            lead_with_hints(set_scope_lead(prompt), Mode::SetScope, &toggles, width)
                         } else {
                             lead_with_hints(move_lead(prompt), Mode::Move, &toggles, width)
                         }
@@ -1146,18 +1139,14 @@ pub(super) fn event_loop(
                     if let Some(items) = move_set.take() {
                         match resolve_bulk_move(&prompt, &items, &ctx.new_note_roots) {
                             Err(message) => status_message.set(Some(message)),
-                            Ok(None) => {}
-                            Ok(Some(plan)) if plan.needs_confirm() => {
-                                confirm_bulk_move = Some(plan)
-                            }
-                            Ok(Some(plan)) => run_bulk_move = Some(plan),
+                            Ok(plan) if plan.needs_confirm() => confirm_bulk_move = Some(plan),
+                            Ok(plan) => run_bulk_move = Some(plan),
                         }
                     } else {
-                        match resolve_enter(&prompt, &ctx.new_note_roots) {
+                        match resolve_move(&prompt, &ctx.new_note_roots) {
                             Err(message) => status_message.set(Some(message)),
-                            Ok(None) => {}
-                            Ok(Some(plan)) if plan.needs_confirm() => confirm_move = Some(plan),
-                            Ok(Some(plan)) => run_move = Some(plan),
+                            Ok(plan) if plan.needs_confirm() => confirm_move = Some(plan),
+                            Ok(plan) => run_move = Some(plan),
                         }
                     }
                 }
@@ -1653,7 +1642,7 @@ pub(super) fn event_loop(
                 }
                 focus_active = false;
             }
-            KeyCode::Char('g') => {
+            KeyCode::Char(footer::SYNC_KEY) => {
                 // Tag edits otherwise saved on quit go into this commit.
                 let started = match vault_sync.refusal() {
                     Some(why) => Err(why.message().to_string()),
@@ -1747,8 +1736,8 @@ pub(super) fn event_loop(
                     Err(message) => status_message.set(Some(message.to_string())),
                 }
             }
-            KeyCode::Char(code @ ('m' | 'S')) if !marks.is_empty() => {
-                match bulk_move_open(nodes, &forest.sections, &marks, ctx, code == 'S', config) {
+            KeyCode::Char('m') if !marks.is_empty() => {
+                match bulk_move_open(nodes, &forest.sections, &marks, ctx, config) {
                     Ok((prompt, items)) => {
                         move_prompt = Some(prompt);
                         move_set = Some(items);
@@ -1769,13 +1758,12 @@ pub(super) fn event_loop(
                     Err(message) => status_message.set(Some(message)),
                 }
             }
-            KeyCode::Char(code @ ('m' | 'S')) => {
+            KeyCode::Char('m') => {
                 match move_open(
                     nodes,
                     &forest.sections,
                     visible.get(selected).copied(),
                     ctx,
-                    code == 'S',
                     config,
                 ) {
                     Ok(prompt) => move_prompt = Some(prompt),

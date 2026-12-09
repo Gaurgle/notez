@@ -701,7 +701,7 @@ mod tests {
             "J/K drops before space"
         );
         assert!(
-            first_width("J/K") > first_width("S"),
+            first_width("J/K") > first_width("i"),
             "J/K drops first of the list keys"
         );
         for pane_key in PANE_KEYS {
@@ -1177,7 +1177,6 @@ mod tests {
             Mode::ConfirmDelete,
             Mode::VimCommand,
             Mode::Move,
-            Mode::SetScope,
             Mode::ConfirmMove,
         ] {
             assert!(

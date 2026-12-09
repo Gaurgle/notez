@@ -657,15 +657,14 @@ pub(super) fn marks_of(paths: &[&str]) -> HashSet<PathBuf> {
     paths.iter().map(PathBuf::from).collect()
 }
 
-/// Mark `paths` and press `m` (`fixed` false) or `S` (`fixed` true).
+/// Mark `paths` and press `m`.
 pub(super) fn bulk_move_at(
     forest: &Forest,
     ctx: &TreeContext,
     paths: &[PathBuf],
-    fixed: bool,
 ) -> std::result::Result<(MovePrompt, Vec<MovePrompt>), String> {
     let marks: HashSet<PathBuf> = paths.iter().cloned().collect();
-    bulk_move_request(&forest.nodes, &forest.sections, &marks, ctx, fixed)
+    bulk_move_request(&forest.nodes, &forest.sections, &marks, ctx)
 }
 
 /// `m` on the marked `paths`, `Tab` to `scope`, `folder` typed, `Enter`.
@@ -675,8 +674,8 @@ pub(super) fn bulk_move_plan(
     paths: &[PathBuf],
     scope: Scope,
     folder: &str,
-) -> std::result::Result<Option<BulkMovePlan>, String> {
-    let (mut prompt, items) = bulk_move_at(forest, ctx, paths, false)?;
+) -> std::result::Result<BulkMovePlan, String> {
+    let (mut prompt, items) = bulk_move_at(forest, ctx, paths)?;
     tab_to(&mut prompt, scope, ctx);
     prompt.scope.buffer = folder.to_string();
     resolve_bulk_move(&prompt, &items, &ctx.new_note_roots)

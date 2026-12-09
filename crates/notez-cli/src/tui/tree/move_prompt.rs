@@ -1,5 +1,5 @@
-//! The move (`m`) and set-scope (`S`) prompts: resolving, confirming
-//! and applying a move, and carrying its tags.
+//! The move (`m`) prompt: resolving, confirming and applying a move, and
+//! carrying its tags.
 
 use super::*;
 
@@ -18,45 +18,19 @@ const FOLDER_HOLDS_SECTION_MOVE: &str = "move: this folder holds another section
 /// The footer message for `m` with no row under the cursor.
 const NOTHING_TO_MOVE: &str = "move: no note under the cursor";
 
-/// The footer message for `S` on a section row.
-const SECTION_SET_SCOPE: &str = "set scope: a section has no scope to change";
-
-/// The footer message for `S` on a row in a docs section.
-pub(super) const DOCS_SET_SCOPE: &str = "set scope: not for a docs section";
-
-/// The footer message for `S` on a folder that holds another section.
-const FOLDER_HOLDS_SECTION_SET_SCOPE: &str = "set scope: this folder holds another section";
-
-/// The footer message for `S` with no row under the cursor.
-const NOTHING_TO_SET_SCOPE: &str = "set scope: no note under the cursor";
-
 /// The open move prompt for one note or folder. `scope` is the new-note
 /// prompt's machinery: its target is the root of the destination scope,
 /// which `Tab` cycles as it does for `n`, and its buffer is the destination
 /// folder relative to that root, prefilled with the row's current folder.
 /// `src` is the note or folder, `rel` its path relative to its section root
 /// and `from` its scope. `notes` is `Some` for a folder: the notes it
-/// holds, counted when the prompt opens, for the question. `fixed` marks
-/// the prompt `S` opens: the buffer stays the row's current folder (typing
-/// does nothing) and only the scope changes.
+/// holds, counted when the prompt opens, for the question.
 pub(super) struct MovePrompt {
     pub(super) scope: NewNotePrompt,
     pub(super) src: PathBuf,
     pub(super) rel: String,
     pub(super) from: Scope,
     pub(super) notes: Option<usize>,
-    pub(super) fixed: bool,
-}
-
-impl MovePrompt {
-    /// The word footer messages about this prompt start with.
-    pub(super) fn verb(&self) -> &'static str {
-        if self.fixed {
-            "set scope"
-        } else {
-            "move"
-        }
-    }
 }
 
 /// What `m` does with the cursor on `row`: `Ok` opens the move prompt on a
@@ -70,71 +44,49 @@ pub(super) fn move_request(
     row: Option<usize>,
     ctx: &TreeContext,
 ) -> std::result::Result<MovePrompt, &'static str> {
-    open_move(nodes, sections, row, ctx, false)
+    open_move(nodes, sections, row, ctx)
 }
 
-/// What `S` does with the cursor on `row`: the prompt `m` opens, with the
-/// folder fixed to the row's current one (see [`MovePrompt`]), refused for
-/// the same rows with `set scope:` messages.
-pub(super) fn set_scope_request(
-    nodes: &[TreeNode],
-    sections: &[SectionSpec],
-    row: Option<usize>,
-    ctx: &TreeContext,
-) -> std::result::Result<MovePrompt, &'static str> {
-    open_move(nodes, sections, row, ctx, true)
-}
-
-/// What `m` (`fixed` false) or `S` (`fixed` true) does with the cursor on
-/// `row`: [`open_move`], except that a store folder
-/// ([`store_folder_lock`]) is refused with its footer message.
+/// What `m` does with the cursor on `row`: [`open_move`], except that a
+/// store folder ([`store_folder_lock`]) is refused with its footer message.
 pub(super) fn move_open(
     nodes: &[TreeNode],
     sections: &[SectionSpec],
     row: Option<usize>,
     ctx: &TreeContext,
-    fixed: bool,
     config: &Config,
 ) -> std::result::Result<MovePrompt, String> {
-    let prompt = open_move(nodes, sections, row, ctx, fixed).map_err(str::to_string)?;
+    let prompt = open_move(nodes, sections, row, ctx).map_err(str::to_string)?;
     let node = row.and_then(|i| nodes.get(i));
-    if let Some(message) = node.and_then(|n| store_folder_lock(n, sections, config, prompt.verb()))
-    {
+    if let Some(message) = node.and_then(|n| store_folder_lock(n, sections, config, "move")) {
         return Err(message);
     }
     Ok(prompt)
 }
 
-/// The prompt behind [`move_request`] (`fixed` false) and
-/// [`set_scope_request`] (`fixed` true).
+/// The prompt behind [`move_request`].
 pub(super) fn open_move(
     nodes: &[TreeNode],
     sections: &[SectionSpec],
     row: Option<usize>,
     ctx: &TreeContext,
-    fixed: bool,
 ) -> std::result::Result<MovePrompt, &'static str> {
-    let pick =
-        |for_move: &'static str, for_scope: &'static str| if fixed { for_scope } else { for_move };
     let Some(node) = row.and_then(|i| nodes.get(i)) else {
-        return Err(pick(NOTHING_TO_MOVE, NOTHING_TO_SET_SCOPE));
+        return Err(NOTHING_TO_MOVE);
     };
     if node.depth == 0 {
-        return Err(pick(SECTION_MOVE, SECTION_SET_SCOPE));
+        return Err(SECTION_MOVE);
     }
     let Some(spec) = sections.get(node.section) else {
-        return Err(pick(NOTHING_TO_MOVE, NOTHING_TO_SET_SCOPE));
+        return Err(NOTHING_TO_MOVE);
     };
     if spec.is_doc {
-        return Err(pick(DOCS_MOVE, DOCS_SET_SCOPE));
+        return Err(DOCS_MOVE);
     }
     let notes = if node.is_dir {
         let section_roots: Vec<PathBuf> = sections.iter().map(|s| s.root.clone()).collect();
         if !folder_change_allowed(&node.path, &spec.root, &section_roots) {
-            return Err(pick(
-                FOLDER_HOLDS_SECTION_MOVE,
-                FOLDER_HOLDS_SECTION_SET_SCOPE,
-            ));
+            return Err(FOLDER_HOLDS_SECTION_MOVE);
         }
         Some(folder_contents(&node.path).notes)
     } else {
@@ -160,21 +112,7 @@ pub(super) fn open_move(
         rel: rel_to_root(&node.path).unwrap_or_else(|| node.name.clone()),
         from: spec.scope,
         notes,
-        fixed,
     })
-}
-
-/// The prompt `S` leads the footer with: `set scope of <name>: <scope>
-/// (Tab cycles, Enter applies)`.
-pub(super) fn set_scope_lead(prompt: &MovePrompt) -> Vec<Span<'static>> {
-    vec![Span::styled(
-        format!(
-            " set scope of {}: {} (Tab cycles, Enter applies)",
-            file_name_of(&prompt.src),
-            prompt.scope.target.label
-        ),
-        Style::default().fg(theme::MAUVE),
-    )]
 }
 
 /// The move prompt that leads the footer while the folder is typed:
@@ -261,13 +199,12 @@ pub(super) fn repo_name(store_root: &Path) -> String {
 /// are the projects' stores) or inside the todo board's store, the row's
 /// own folder, a destination inside
 /// the folder being moved, or a destination name that is taken (never
-/// overwritten). The messages start with the prompt's verb (`move:` or
-/// `set scope:`).
+/// overwritten). The messages start with `move:`.
 pub(super) fn resolve_move(
     prompt: &MovePrompt,
     roots: &NewNoteRoots,
 ) -> std::result::Result<MovePlan, String> {
-    let verb = prompt.verb();
+    let verb = "move";
     let target = &prompt.scope.target;
     let (dir, display) = resolve_folder(verb, target, &prompt.scope.buffer, roots)?;
     let name = file_name_of(&prompt.src);
@@ -346,12 +283,8 @@ pub(super) fn resolve_folder(
 }
 
 /// A typing key in the move prompt: `Backspace` and characters edit the
-/// destination folder; the prompt `S` opens has a fixed folder and ignores
-/// them, as it ignores every other key.
+/// destination folder; every other key is ignored.
 pub(super) fn type_into_move(prompt: &mut MovePrompt, code: KeyCode) {
-    if prompt.fixed {
-        return;
-    }
     match code {
         KeyCode::Backspace => {
             prompt.scope.buffer.pop();
@@ -359,19 +292,6 @@ pub(super) fn type_into_move(prompt: &mut MovePrompt, code: KeyCode) {
         KeyCode::Char(c) => prompt.scope.buffer.push(c),
         _ => {}
     }
-}
-
-/// `Enter` in the move or set-scope prompt: `Ok(None)` when there is
-/// nothing to do (`S` on the scope the row is already in), otherwise
-/// [`resolve_move`].
-pub(super) fn resolve_enter(
-    prompt: &MovePrompt,
-    roots: &NewNoteRoots,
-) -> std::result::Result<Option<MovePlan>, String> {
-    if prompt.fixed && prompt.scope.target.scope == prompt.from {
-        return Ok(None);
-    }
-    resolve_move(prompt, roots).map(Some)
 }
 
 /// The question a move across scopes asks: `move <rel> to <scope>/<folder>?
@@ -1232,39 +1152,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn s_on_a_section_a_docs_row_or_an_empty_tree_is_refused() {
-        let sections = project_sections();
-        let (nodes, _) = build_forest(&sections);
-        let ctx = ctx_with(Some("proj"), roots());
-        let at =
-            |path: &str| set_scope_request(&nodes, &sections, Some(row(&nodes, path)), &ctx).err();
-        assert_eq!(at("/n/personal/proj"), Some(SECTION_SET_SCOPE));
-        assert_eq!(at("/p/docs/design/c.md"), Some(DOCS_SET_SCOPE));
-        assert_eq!(at("/p/docs/design"), Some(DOCS_SET_SCOPE));
-        assert!(
-            at("/n/personal/proj/ideas").is_none(),
-            "a folder opens the prompt"
-        );
-        assert!(at("/n/personal/proj/ideas/a.md").is_none());
-        assert_eq!(
-            set_scope_request(&[], &[], None, &ctx).err(),
-            Some(NOTHING_TO_SET_SCOPE)
-        );
-        assert_eq!(
-            set_scope_request(&[], &[], Some(0), &ctx).err(),
-            Some(NOTHING_TO_SET_SCOPE)
-        );
-        assert_eq!(
-            set_scope_request(&nodes, &sections, Some(nodes.len()), &ctx).err(),
-            Some(NOTHING_TO_SET_SCOPE)
-        );
-    }
-
     /// A folder that holds another section's root (a global folder over a
-    /// project's personal store) is refused by both keys.
+    /// project's personal store) is refused.
     #[test]
-    fn m_and_s_refuse_a_folder_that_holds_another_section() {
+    fn m_refuses_a_folder_that_holds_another_section() {
         let (_dir, notez, roots) = move_fixture();
         let ctx = move_ctx(&roots);
         let mut sections = move_sections(&roots);
@@ -1278,10 +1169,6 @@ mod tests {
         assert_eq!(
             move_request(&nodes, &sections, i, &ctx).err(),
             Some(FOLDER_HOLDS_SECTION_MOVE)
-        );
-        assert_eq!(
-            set_scope_request(&nodes, &sections, i, &ctx).err(),
-            Some(FOLDER_HOLDS_SECTION_SET_SCOPE)
         );
     }
 
@@ -1335,7 +1222,7 @@ mod tests {
         assert!(with_m > with_n, "m drops before N");
     }
 
-    // --- Move: folders and set scope ---
+    // --- Move: folders ---
 
     /// The note `ideas/deep/deeper/n.md` two levels down a moved folder, the
     /// empty folder `ideas/deep/empty` and the hidden note
@@ -1792,237 +1679,5 @@ mod tests {
                 "{to_name}: carried paths are current"
             );
         }
-    }
-
-    /// `S`, `Tab` to each other scope `NewNoteRoots` offers, `Enter`: a note
-    /// and a folder move to the same folder there, with their tags
-    /// (including an edit not yet saved). Typing does not change the folder.
-    #[test]
-    fn s_tab_enter_moves_a_note_and_a_folder_across_every_scope_pair_keeping_the_folder() {
-        for (from, from_name) in SCOPES {
-            for (to, to_name) in SCOPES {
-                if from == to {
-                    continue;
-                }
-                let pair = format!("{from_name} to {to_name}");
-                let (_dir, _notez, roots) = move_fixture();
-                let (src_store, dst_store) = (store_of(&roots, from), store_of(&roots, to));
-                std::fs::create_dir_all(src_store.join("ideas/sub")).unwrap();
-                std::fs::write(src_store.join("ideas/s.md"), "# s\n").unwrap();
-                std::fs::write(src_store.join("ideas/sub/x.md"), "# x\n").unwrap();
-                let rebuild = || Ok(move_sections(&roots));
-                let ctx = move_ctx(&roots);
-                let mut forest = forest_of(move_sections(&roots));
-                let (mut retired, mut carried) = (Vec::new(), Vec::new());
-                let (src_tags, dst_tags) = (move_tag_root(&roots, from), move_tag_root(&roots, to));
-                for (file, flags) in [("ideas/s.md", 7), ("ideas/sub/x.md", 3)] {
-                    let i = row(&forest.nodes, path_str(&src_store.join(file)));
-                    forest.nodes[i].flags = flags;
-                }
-                let initial = final_maps(&forest, &[], &[], &roots);
-
-                for (name, is_folder) in [("s.md", false), ("sub", true)] {
-                    let src = src_store.join("ideas").join(name);
-                    let i = row(&forest.nodes, path_str(&src));
-                    let mut prompt =
-                        set_scope_request(&forest.nodes, &forest.sections, Some(i), &ctx).unwrap();
-                    assert!(prompt.fixed && prompt.scope.buffer == "ideas", "{pair}");
-                    for code in [KeyCode::Char('z'), KeyCode::Backspace, KeyCode::Backspace] {
-                        type_into_move(&mut prompt, code);
-                    }
-                    assert_eq!(prompt.scope.buffer, "ideas", "{pair}: typing does nothing");
-                    assert_eq!(
-                        resolve_enter(&prompt, &ctx.new_note_roots),
-                        Ok(None),
-                        "{pair}: same scope"
-                    );
-                    tab_to(&mut prompt, to, &ctx);
-                    let plan = resolve_enter(&prompt, &ctx.new_note_roots)
-                        .unwrap()
-                        .expect("a move");
-                    assert!(plan.needs_confirm(), "{pair}");
-                    let dst = dst_store.join("ideas").join(name);
-                    assert_eq!(plan.dst, dst, "{pair}");
-                    if is_folder {
-                        assert!(
-                            plan.question()
-                                .starts_with("move ideas/sub/ and its 1 note to "),
-                            "{}",
-                            plan.question()
-                        );
-                    }
-                    let outcome = apply_move(
-                        &mut forest,
-                        &mut retired,
-                        &mut carried,
-                        &plan,
-                        &ctx.new_note_roots,
-                        &rebuild,
-                    );
-                    assert!(!src.exists() && dst.exists(), "{pair} {name}");
-                    assert_eq!(
-                        forest.nodes[outcome.row.expect("listed")].path,
-                        dst,
-                        "{pair} {name}"
-                    );
-                }
-
-                let mut expected = initial.clone();
-                for (file, flags) in [("ideas/s.md", 7), ("ideas/sub/x.md", 3)] {
-                    expected
-                        .get_mut(&src_tags)
-                        .unwrap()
-                        .remove(&rel_key(&src_tags, &src_store.join(file)).unwrap());
-                    expected
-                        .get_mut(&dst_tags)
-                        .unwrap()
-                        .insert(rel_key(&dst_tags, &dst_store.join(file)).unwrap(), flags);
-                }
-                assert_eq!(
-                    final_maps(&forest, &retired, &carried, &roots),
-                    expected,
-                    "{pair}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn s_on_the_original_scope_does_nothing_and_a_missing_folder_or_taken_name_refuses() {
-        let (dir, _notez, roots) = move_fixture();
-        let ctx = move_ctx(&roots);
-        let personal = store_of(&roots, Scope::Personal);
-        std::fs::create_dir_all(personal.join("only/f")).unwrap();
-        std::fs::write(personal.join("only/z.md"), "# z\n").unwrap();
-        let forest = forest_of(move_sections(&roots));
-        let before = disk_entries(dir.path());
-        let open = |path: &Path| {
-            set_scope_request(
-                &forest.nodes,
-                &forest.sections,
-                Some(row(&forest.nodes, path_str(path))),
-                &ctx,
-            )
-            .unwrap()
-        };
-
-        let mut prompt = open(&personal.join("ideas/a.md"));
-        assert_eq!(
-            text_of(&Line::from(set_scope_lead(&prompt))),
-            " set scope of a.md: personal (Tab cycles, Enter applies)"
-        );
-        assert_eq!(resolve_enter(&prompt, &ctx.new_note_roots), Ok(None));
-        for _ in 0..4 {
-            let p = &prompt.scope;
-            prompt.scope.target = next_scope_target(
-                &p.target,
-                &p.origin,
-                p.project.as_deref(),
-                &ctx.new_note_roots,
-                Some("proj"),
-            );
-        }
-        assert_eq!(
-            resolve_enter(&prompt, &ctx.new_note_roots),
-            Ok(None),
-            "a full cycle is back at the start"
-        );
-
-        let refused = |path: &Path, scope: Scope| {
-            let mut prompt = open(path);
-            tab_to(&mut prompt, scope, &ctx);
-            resolve_enter(&prompt, &ctx.new_note_roots).unwrap_err()
-        };
-        let public = "public (committed with the project)";
-        assert_eq!(
-            refused(&personal.join("ideas/a.md"), Scope::Public),
-            format!("set scope: a.md already exists in {public}/ideas")
-        );
-        assert_eq!(
-            refused(&personal.join("ideas"), Scope::Local),
-            "set scope: ideas already exists in local scratch"
-        );
-        assert_eq!(
-            refused(&personal.join("only/z.md"), Scope::Public),
-            format!("set scope: no folder {public}/only")
-        );
-        assert_eq!(
-            refused(&personal.join("only/f"), Scope::Global),
-            "set scope: no folder global/only"
-        );
-        assert_eq!(
-            disk_entries(dir.path()),
-            before,
-            "nothing moved, no folder created"
-        );
-
-        let rendered = text_of(&lead_with_hints(
-            set_scope_lead(&prompt),
-            Mode::SetScope,
-            &[],
-            200,
-        ));
-        assert!(
-            rendered.starts_with(" set scope of a.md: personal (Tab cycles"),
-            "{rendered}"
-        );
-        assert!(
-            rendered.contains("enter apply")
-                && rendered.contains("esc cancel")
-                && rendered.contains("tab scope"),
-            "{rendered}"
-        );
-        assert!(!rendered.contains("bksp"), "{rendered}");
-    }
-
-    #[test]
-    fn s_is_a_browse_key_after_m_with_its_prompt_keys() {
-        let rows: Vec<(usize, &KeyHint)> = TREE_KEYS
-            .iter()
-            .enumerate()
-            .filter(|(_, k)| k.key == "S")
-            .collect();
-        assert_eq!(rows.len(), 1);
-        let (idx, hint) = rows[0];
-        assert_eq!(hint.modes, BROWSE);
-        assert_eq!(hint.group, Group::Edit);
-        assert_eq!(hint.help, "set scope");
-        assert_eq!(hint.slot, Slot::Priority(10));
-        assert_eq!(
-            idx,
-            TREE_KEYS.iter().position(|k| k.key == "m").unwrap() + 1
-        );
-        assert!(help::rows(TREE_KEYS).contains(&help::Row::Key(idx)));
-        assert!(shown_keys(Mode::Normal, &[], 200).contains(&"S"));
-        assert!(shown_keys(Mode::Focus, &[], 200).contains(&"S"));
-        for mode in [
-            Mode::Tag,
-            Mode::Filter,
-            Mode::Rename,
-            Mode::NewItem,
-            Mode::ConfirmDelete,
-            Mode::VimCommand,
-            Mode::Move,
-            Mode::SetScope,
-            Mode::ConfirmMove,
-        ] {
-            assert!(!shown_keys(mode, &[], 200).contains(&"S"), "{mode:?}");
-            assert!(!shown_keys(mode, &[], 200).contains(&"m"), "{mode:?}");
-        }
-        let keys_in = |mode: Mode| {
-            TREE_KEYS
-                .iter()
-                .filter(|k| k.modes.contains(&mode))
-                .map(|k| k.key)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(keys_in(Mode::SetScope), vec!["enter", "esc", "tab"]);
-        let with_m = (0..200)
-            .find(|&w| shown_keys(Mode::Normal, &[], w).contains(&"m"))
-            .unwrap();
-        let with_s = (0..200)
-            .find(|&w| shown_keys(Mode::Normal, &[], w).contains(&"S"))
-            .unwrap();
-        assert!(with_s > with_m, "S drops before m");
     }
 }

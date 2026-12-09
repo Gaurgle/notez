@@ -1561,14 +1561,23 @@ mod tests {
     }
 
     #[test]
-    fn g_is_a_help_only_browse_key_that_reaches_the_list_with_the_preview_focused() {
-        let rows: Vec<usize> = (0..TREE_KEYS.len()).filter(|&i| TREE_KEYS[i].key == "g").collect();
+    fn shift_s_is_the_help_only_sync_key_that_reaches_the_list_with_the_preview_focused() {
+        assert_eq!(footer::SYNC_KEY, 'S');
+        let sync = footer::SYNC_KEY.to_string();
+        let rows: Vec<usize> = (0..TREE_KEYS.len()).filter(|&i| TREE_KEYS[i].key == sync).collect();
         assert_eq!(rows.len(), 1);
-        let g = &TREE_KEYS[rows[0]];
-        assert_eq!((g.group, g.modes, g.slot), (Group::View, BROWSE, Slot::HelpOnly));
+        let s = &TREE_KEYS[rows[0]];
+        assert_eq!((s.group, s.modes, s.slot), (Group::View, BROWSE, Slot::HelpOnly));
+        assert_eq!(s.desc, "sync");
+        assert!(s.help.starts_with("sync the vault now"), "{}", s.help);
         assert!(help::rows(TREE_KEYS).contains(&help::Row::Key(rows[0])));
-        assert_eq!(preview_focus_key(KeyCode::Char('g'), 10), PreviewFocusKey::Pass);
-        assert!(!Panes::default().handle_key(KeyCode::Char('g'), 100));
+        assert_eq!(preview_focus_key(KeyCode::Char('S'), 10), PreviewFocusKey::Pass);
+        assert!(!Panes::default().handle_key(KeyCode::Char('S'), 100));
+        assert!(!TREE_KEYS.iter().any(|k| k.key == "g"), "g is unbound");
+        assert!(
+            !TREE_KEYS.iter().any(|k| k.help.contains("set scope")),
+            "set scope has no key"
+        );
     }
 
     #[test]
