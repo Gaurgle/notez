@@ -2,6 +2,7 @@
 //! state and the typed-name checks shared with the other prompts.
 
 use super::*;
+use crate::commands::agenda;
 
 // --- New note ---
 
@@ -240,6 +241,39 @@ pub(super) fn name_would_change(input: &str) -> Option<String> {
 pub(super) fn is_quick_notes_dir(dir: &Path, config: &Config) -> bool {
     dir.file_name()
         .is_some_and(|name| name.to_string_lossy() == config.paths.quick_notes_dir)
+}
+
+/// Whether `dir` is in a daily-logs folder ([`agenda::is_daily_log`] on its
+/// path below `section_root`), where new notes get today's date prefix.
+pub(super) fn is_daily_logs_dir(dir: &Path, section_root: &Path, config: &Config) -> bool {
+    let in_section = dir.strip_prefix(section_root).unwrap_or(dir);
+    agenda::is_daily_log(in_section, &config.paths.daily_logs_dir)
+}
+
+/// The date prefix `n` gives a note created in `target`: a quick note's in
+/// a quick-notes folder, a log's in a daily-logs folder of the deepest
+/// section that holds `target`, else none. A target outside every section
+/// is a scope root, never a log.
+pub(super) fn new_note_prefix(
+    target: &NewNoteTarget,
+    sections: &[SectionSpec],
+    config: &Config,
+) -> add::DatePrefix {
+    let dir = target.dir.as_path();
+    if is_quick_notes_dir(dir, config) {
+        return add::DatePrefix::Quick;
+    }
+    let section_root = sections
+        .iter()
+        .map(|s| s.root.as_path())
+        .filter(|root| dir.starts_with(root))
+        .max_by_key(|root| root.components().count())
+        .unwrap_or(dir);
+    if is_daily_logs_dir(dir, section_root, config) {
+        add::DatePrefix::Log
+    } else {
+        add::DatePrefix::None
+    }
 }
 
 /// The footer message for a typed name [`name_would_change`] refuses.
@@ -793,6 +827,48 @@ mod tests {
         assert!(!is_quick_notes_dir(Path::new("/v/00_quick-notes"), &config));
     }
 
+    /// NZ-86: `n` in a daily-logs folder makes `<today>-<title>.md`, keeps a
+    /// title that already starts with a date, and leaves a sibling folder,
+    /// the section root and a quick-notes folder as they were. A section
+    /// root that itself sits under a folder named like the logs folder is
+    /// not a log: only the path below the section root counts.
+    #[test]
+    fn n_in_a_daily_logs_folder_prefixes_todays_date() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::defaults();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 8).unwrap();
+        let root = tmp.path().join("01_daily-logs").join("n");
+        let files = ["01_daily-logs/old.md", "ideas/x.md", "00_quick-notes/q.md", "top.md"];
+        for file in files {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), "# note\n").unwrap();
+        }
+        let sections = vec![scoped(path_str(&root), Scope::Global, false, &files)];
+        let (nodes, _) = build_forest(&sections);
+        let create_at = |dir: &Path, title: &str| {
+            let target = new_note_target(&nodes, &sections, row(&nodes, path_str(dir)), None)
+                .unwrap();
+            let prefix = new_note_prefix(&target, &sections, &config);
+            let words = title.split_whitespace().map(String::from).collect();
+            let created = add::create_in_dir_on(words, &target.dir, target.scope, prefix, today)
+                .unwrap();
+            (prefix, file_name_of(&created.path))
+        };
+
+        let logs = root.join("01_daily-logs");
+        assert_eq!(
+            create_at(&logs, "standup"),
+            (add::DatePrefix::Log, "2026-11-08-standup.md".to_string())
+        );
+        assert_eq!(create_at(&logs, "2026-11-08-retro").1, "2026-11-08-retro.md");
+        assert_eq!(
+            create_at(&root.join("ideas"), "standup"),
+            (add::DatePrefix::None, "standup.md".to_string())
+        );
+        assert_eq!(create_at(&root.join("top.md"), "plan").0, add::DatePrefix::None);
+        assert_eq!(create_at(&root.join("00_quick-notes"), "jot").0, add::DatePrefix::Quick);
+    }
+
     /// NZ-26: `n` takes `My Note` as `notez add` does (file `my-note`,
     /// heading as typed), `N` takes `Big Plans` as the folder `big-plans`;
     /// `00_quick` stays refused in both.
@@ -813,7 +889,8 @@ mod tests {
         note.buffer = "My Note".to_string();
         assert_eq!(new_item_refusal(&note), None);
         let words = note.buffer.split_whitespace().map(String::from).collect();
-        let created = add::create_in_dir(words, &target.dir, target.scope, false).unwrap();
+        let created =
+            add::create_in_dir(words, &target.dir, target.scope, add::DatePrefix::None).unwrap();
         assert_eq!(file_name_of(&created.path), "my-note.md");
         let content = std::fs::read_to_string(&created.path).unwrap();
         assert!(content.starts_with("# My Note\n"), "{content}");

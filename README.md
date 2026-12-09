@@ -213,7 +213,9 @@ repository, so the prompt says so: `public (committed with the project)`.
 `Enter` creates the note the way `notez add` does (same file name and
 content, never overwriting an existing file; an empty title becomes
 `untitled`), opens it in the editor, and selects it in the refreshed tree;
-`Esc` cancels. In `n`, `N` and `r` the file name is lowercased and spaces
+`Esc` cancels. A note created in a daily-logs folder, by `n` or by
+`notez add`, gets today's date prefix (`standup` makes
+`2026-11-08-standup.md`), unless its title already starts with a date. In `n`, `N` and `r` the file name is lowercased and spaces
 become hyphens without a word (`My Note` makes `my-note.md` with the heading
 `# My Note`), but a name sanitizing would drop characters from (`_`, `.`,
 punctuation) is refused with `name would become <cleaned>; use letters,
