@@ -251,10 +251,10 @@ sanitizing would alter shows why in red instead of the preview, and
 `Enter` on it changes nothing: the popup stays open with the name, and
 `Esc` closes it. The folders notez finds by name, the quick-notes and
 daily-logs folders (by their configured names) and the todo store `_todos`
-in the global notes, stay where they are: `r`, `m`, `S` and `d` on them, or
+in the global notes, stay where they are: `r`, `m` and `d` on them, or
 on a marked set holding one, say `<verb>: <name> is a notez folder and keeps
 its name` and change nothing. Everything inside them, notes and folders
-alike, is yours: it renames, moves, re-scopes and deletes like any other
+alike, is yours: it renames, moves and deletes like any other
 row, and the todo store's folders are move destinations. A `TODO.md` keeps
 its name (todoz finds it by name) but moves and deletes like any note.
 Changing only the case of a folder's name works. `d` on a folder asks first, counting what goes, for
@@ -288,9 +288,7 @@ followed by any other key copies nothing. The clipboard tool is the one
 asks `move <name> to <scope>/<folder>_`, prefilled with the folder it is in
 now, where the typed path is relative to the scope's root (empty means the
 root) and `Tab` cycles the scope (the row's project's personal, public and
-local scratch, then global). `S` sets the scope only: `set scope of <name>:
-<scope> (Tab cycles, Enter applies)` keeps the same folder under the scope
-`Tab` picks, and `Enter` on the scope it is already in does nothing. The
+local scratch, then global). The
 destination folder must already exist (`N` creates one; `move: no folder
 ...` otherwise), a name that is taken there is refused, a folder cannot go
 inside itself, and nothing is ever overwritten. Every note inside a moved
@@ -305,7 +303,7 @@ a repository `(it leaves the vault; the deletion syncs on exit)`. notez never
 commits or pushes in a project repository: a note moved into public is
 yours to commit. A move between volumes copies, checks the copy, then
 deletes the original; if that fails partway, both copies stay and the footer
-names where. `m` and `S` on a section row or in a `docs` section change
+names where. `m` on a section row or in a `docs` section change
 nothing; `docs` is never a destination. The quick-notes, daily-logs and
 todo store folders themselves never move (see rename above).
 
@@ -313,17 +311,16 @@ todo store folders themselves never move (see rename above).
 cursor (again to unmark) and steps down one row; section rows cannot be
 marked. Marked rows show a thin bar (`▎`) in the
 gutter and are drawn bold, and the footer leads with `<n> marked`. With
-marks present, `d`, `m` and `S` act on the marked set with one prompt and
+marks present, `d` and `m` act on the marked set with one prompt and
 one confirm: `d` asks `delete 2 notes and 1 folder (3 notes inside) from
 personal, public? y/n` (with `and other files` and `(not recoverable)` as
 for a single delete), `m` asks `move 3 items to <scope>/<folder>_` and puts
-every item in that folder under its own name, and `S` (`set scope of 3
-items: ...`) keeps each item's own folder under the new scope. A move that
+every item in that folder under its own name. A move that
 changes any item's scope asks first, naming each warning once. A marked
 folder together with notes inside it acts once, on the folder. A set that
 cannot work as a whole is refused before anything happens, naming the first
 problem: a section, a `docs` row or a folder holding another section, items
-from different projects for `m` and `S`, two items with the same name, or a
+from different projects for `m`, two items with the same name, or a
 name already taken at the destination. Once a confirmed set runs, an item
 that fails stays where it was and the rest go on; the footer reports
 `deleted 2, failed 1: ideas/ (...)` or `moved 2, failed 1: ...`. The marks
@@ -595,18 +592,18 @@ when you quit, or after the editor for `edit`), and skips the exit sync so
 nothing is pushed over it; resolve it with `notez sync`. `add`, `quick`, `log`,
 `logz` and `todo "item"` never pull, and `--no-sync` skips the pull too.
 
-**Sync in a session.** `g` in the tree or the todo board runs the exit sync
+**Sync in a session.** `S` in the tree or the todo board runs the exit sync
 now, without quitting: it first saves what quit would save (tag edits in the
 tree, unsaved board edits), then commits, pulls and pushes on a background
 thread, so the view stays usable. The header shows `syncing`, then the
 result (`synced`, `offline` or `no upstream`, or `pull stopped` with git's
 first line in the footer). When the sync changed files the view reloads as
 with `R`, the cursor staying on its row; tags pulled from another machine
-show, and tags set while the sync ran are kept. `g` again while one runs
+show, and tags set while the sync ran are kept. `S` again while one runs
 says `sync already running`, and quitting waits for it before the exit
-sync. `g` does nothing, with a one-line reason, when the opening pull
+sync. `S` does nothing, with a one-line reason, when the opening pull
 stopped, with `--no-sync`, or when the vault is not a git repository or has
-no upstream. A sync that stops in the session can be retried with `g`; the
+no upstream. A sync that stops in the session can be retried with `S`; the
 exit sync then stops at the same pull and says so, as it does after a
 conflict. There is no periodic background sync.
 
@@ -614,13 +611,13 @@ conflict. There is no periodic background sync.
 the panes: the view and its path on the left; on the right the vault's
 sync state from that opening pull (`synced`, `offline`, `no upstream`,
 `pull stopped` or `sync off` with `--no-sync`; `syncing` and then the
-new result after `g`), the number of uncommitted
+new result after `S`), the number of uncommitted
 vault files (`3 uncommitted`, or `clean`), and the note count in the tree
 or the open and done counts on the board. Nothing in it reaches the
 network: the uncommitted count is a local `git status`, taken again only
 after something changes files (editing, creating, renaming, deleting or
 moving a note, a reload and a sync), not on every key, and never while a
-sync runs. Tags and board checks are saved when you quit or press `g`, so
+sync runs. Tags and board checks are saved when you quit or press `S`, so
 they show in the count from the next session or sync. A
 vault that is not a git repository shows no sync state and no count. On a
 narrow terminal the header drops the path first, then the counts, the

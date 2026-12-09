@@ -16,6 +16,10 @@ use ratatui::text::{Line, Span};
 
 use super::theme;
 
+/// The key that starts the in-session vault sync in the tree and on the
+/// todo board, the same key as in pinz.
+pub const SYNC_KEY: char = 'S';
+
 /// The input state a view is in. A key lists the modes in which it applies.
 /// The text-entry modes cover the todo board's prompts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +41,6 @@ pub enum Mode {
     ConfirmDelete,
     /// Typing the destination folder of a move.
     Move,
-    /// Choosing the scope a note or folder moves to, its folder kept.
-    SetScope,
     /// Answering the visibility question of a move across scopes.
     ConfirmMove,
 }
@@ -89,7 +91,7 @@ pub enum Slot {
 }
 
 /// One key of a view. `desc` is the short footer word; when a one-char `key`
-/// matches its first letter in any case (as `o` / "open", `S` / "scope") the
+/// matches its first letter in any case (as `o` / "open", `R` / "reload") the
 /// footer draws the key, in its own case, in place of that letter, otherwise
 /// it draws `key desc`. `help` is the longer overlay text.
 #[derive(Debug, Clone, Copy)]

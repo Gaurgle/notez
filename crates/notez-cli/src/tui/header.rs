@@ -39,7 +39,7 @@ pub enum SyncState {
     Off,
     /// The vault is not a git repository: no sync or dirty segment.
     NotRepo,
-    /// A sync started in the session (`g`) is running; its result replaces
+    /// A sync started in the session (`S`) is running; its result replaces
     /// this when it ends. [`Self::classify`] never returns it.
     Syncing,
 }

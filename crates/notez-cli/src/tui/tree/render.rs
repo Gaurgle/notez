@@ -658,7 +658,6 @@ const NEW_NOTE: &[Mode] = &[Mode::NewItem];
 const CONFIRMING: &[Mode] = &[Mode::ConfirmDelete];
 const COMMAND: &[Mode] = &[Mode::VimCommand];
 const MOVING: &[Mode] = &[Mode::Move];
-const SETTING_SCOPE: &[Mode] = &[Mode::SetScope];
 const CONFIRMING_MOVE: &[Mode] = &[Mode::ConfirmMove];
 
 const fn key(
@@ -713,7 +712,6 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("n", "new", "new note in the folder under the cursor (the prompt names the scope)", theme::GREEN, Group::Edit, BROWSE, Slot::Priority(3), None),
     key("N", "new dir/", "new folder in the folder under the cursor (the prompt names the scope)", theme::GREEN, Group::Edit, BROWSE, Slot::Priority(8), None),
     key("m", "move", "move note or folder", theme::MAUVE, Group::Edit, BROWSE, Slot::Priority(9), None),
-    key("S", "scope", "set scope", theme::MAUVE, Group::Edit, BROWSE, Slot::Priority(10), None),
     key("enter", "create", "new note or folder: create it (a note opens in the editor)", theme::GREEN, Group::Edit, NEW_NOTE, Slot::Priority(1), None),
     key("esc", "cancel", "new note or folder: cancel, nothing is created", theme::PEACH, Group::Edit, NEW_NOTE, Slot::Priority(2), None),
     key("tab", "scope", "new note or folder: next scope (personal, public, local, global), at its root", theme::SAPPHIRE, Group::Edit, NEW_NOTE, Slot::Priority(3), None),
@@ -728,9 +726,6 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("esc", "cancel", "move: cancel, nothing moves", theme::PEACH, Group::Edit, MOVING, Slot::Priority(2), None),
     key("tab", "scope", "move: next scope (personal, public, local, global), the typed folder stays", theme::SAPPHIRE, Group::Edit, MOVING, Slot::Priority(3), None),
     key("bksp", "delete", "move: delete the last char", theme::TEXT, Group::Edit, MOVING, Slot::Priority(4), None),
-    key("enter", "apply", "set scope: move it to the same folder in the shown scope (asks first)", theme::GREEN, Group::Edit, SETTING_SCOPE, Slot::Priority(1), None),
-    key("esc", "cancel", "set scope: cancel, nothing moves", theme::PEACH, Group::Edit, SETTING_SCOPE, Slot::Priority(2), None),
-    key("tab", "scope", "set scope: next scope (personal, public, local, global)", theme::SAPPHIRE, Group::Edit, SETTING_SCOPE, Slot::Priority(3), None),
     key("y", "yes", "move to another scope: yes, move it", theme::RED, Group::Edit, CONFIRMING_MOVE, Slot::Priority(1), None),
     key("n/esc", "cancel", "move to another scope: cancel (any other key too), nothing moves", theme::PEACH, Group::Edit, CONFIRMING_MOVE, Slot::Priority(2), None),
     key("/", "filter", "filter: fuzzy text (flz finds fleetz, matches lit) and #tag (reopens the active one to add to it; esc clears)", theme::YELLOW, Group::Filter, BROWSE_AND_TAG, Slot::Priority(4), Some(Toggle::Filter)),
@@ -747,7 +742,7 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("v", "view all", "expand all / collapse all sections", theme::SAPPHIRE, Group::View, BROWSE, Slot::Priority(5), Some(Toggle::ExpandAll)),
     key("i", "info", "show / hide the inspector under the list: path, type, size, line and word counts, modified time, note dates and tags of the row under the cursor (of the edited file while editing)", theme::SAPPHIRE, Group::View, BROWSE, Slot::Priority(10), None),
     key("R", "reload", "reload the tree from disk (it also reloads by itself, within 2 s of idle, when a shown folder changes)", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
-    key("g", "git sync", "sync the vault now, as quitting does: save tags, commit, pull, push (in the background; the header shows syncing, then the result, and the tree reloads if files changed)", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
+    key("S", "sync", "sync the vault now, as quitting does: save tags, commit, pull, push (in the background; the header shows syncing, then the result, and the tree reloads if files changed)", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
     // In the footer only while a markdown note is selected; see `tree_keys`.
     key(PREVIEW_TOGGLE_KEY, "preview", "toggle the preview: rendered / raw markdown, highlighted / plain code", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
     key("?", "help", "this help (? or esc closes)", theme::MAUVE, Group::View, BROWSE, Slot::Pinned, Some(Toggle::Help)),
@@ -998,7 +993,7 @@ mod tests {
     #[test]
     fn normal_and_focus_footers_hint_the_browse_keys() {
         let expected = vec![
-            "o", "e", "t", "r", "n", "N", "m", "S", "space", "d", "/", "0", "f", "s", "v", "i", "?", "J/K",
+            "o", "e", "t", "r", "n", "N", "m", "space", "d", "/", "0", "f", "s", "v", "i", "?", "J/K",
             "1/2", "tab", "</>", "=", "q",
         ];
         assert_eq!(shown_keys(Mode::Normal, &[], 200), expected);
@@ -1143,7 +1138,7 @@ mod tests {
                 );
             }
         }
-        for prompt in [NEW_NOTE, MOVING, SETTING_SCOPE] {
+        for prompt in [NEW_NOTE, MOVING] {
             assert!(TREE_KEYS
                 .iter()
                 .any(|k| k.key == "tab" && k.modes == prompt));
@@ -1316,7 +1311,6 @@ mod tests {
             Mode::Focus,
             Mode::Filter,
             Mode::Tag,
-            Mode::SetScope,
             Mode::ConfirmDelete,
             Mode::ConfirmMove,
         ];

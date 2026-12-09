@@ -1,4 +1,4 @@
-//! The in-session vault sync behind `g` in the tree browser and the todo
+//! The in-session vault sync behind `S` in the tree browser and the todo
 //! board: the same [`auto_sync`] the session runs on exit (commit pending
 //! work, fetch, `pull --rebase`, push), on a background thread so the UI
 //! never waits on the network.
@@ -24,7 +24,7 @@ use super::header::SyncState;
 /// result shows promptly.
 const RUNNING_POLL: Duration = Duration::from_millis(100);
 
-/// Why `g` does nothing.
+/// Why `S` does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     /// The opening pull stopped: a sync would push over a pull that needs
@@ -53,7 +53,7 @@ impl Refusal {
     }
 }
 
-/// Whether `g` may start a sync, for a session that opened in state
+/// Whether `S` may start a sync, for a session that opened in state
 /// `opened` and now shows `current`. Only a stopped *opening* pull refuses
 /// for good; a sync that stopped in the session aborted its rebase, so
 /// trying again is safe.
@@ -160,7 +160,7 @@ impl VaultSync {
         self.job.is_some()
     }
 
-    /// Why `g` would do nothing now, if it would.
+    /// Why `S` would do nothing now, if it would.
     pub fn refusal(&self) -> Option<Refusal> {
         refusal(self.opened, self.state)
     }

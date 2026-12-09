@@ -40,7 +40,7 @@ pub(super) fn in_section_todo_store(node: &TreeNode, spec: &SectionSpec) -> bool
         && in_todo_store(&node.path, &spec.root)
 }
 
-/// The footer message for `verb` (`rename`, `move`, `set scope`, `delete`)
+/// The footer message for `verb` (`rename`, `move`, `delete`)
 /// on `node` when it is a store folder: a folder named like the configured
 /// quick-notes or daily-logs folder, or the todo board's store itself (not
 /// a row under it). `None` for every other row.
@@ -1418,10 +1418,10 @@ mod tests {
         format!("{verb}: {name} is a notez folder and keeps its name")
     }
 
-    /// NZ-76: `r`, `m`, `S` and `d` on the todo store, the quick-notes and
-    /// the daily-logs folder refuse with one message and change nothing.
+    /// NZ-76: `r`, `m` and `d` on the todo store, the quick-notes and the
+    /// daily-logs folder refuse with one message and change nothing.
     #[test]
-    fn r_m_s_and_d_refuse_the_store_folders_with_one_message() {
+    fn r_m_and_d_refuse_the_store_folders_with_one_message() {
         let (dir, notez, roots) = todo_fixture();
         let ctx = move_ctx(&roots);
         let config = Config::defaults();
@@ -1436,12 +1436,8 @@ mod tests {
                 Err(kept("rename", name))
             );
             assert_eq!(
-                move_open(nodes, sections, at, &ctx, false, &config).err(),
+                move_open(nodes, sections, at, &ctx, &config).err(),
                 Some(kept("move", name))
-            );
-            assert_eq!(
-                move_open(nodes, sections, at, &ctx, true, &config).err(),
-                Some(kept("set scope", name))
             );
             assert_eq!(
                 delete_open(nodes, sections, at, Some("proj"), &config).err(),
@@ -1456,10 +1452,10 @@ mod tests {
     }
 
     /// NZ-76: every row inside the store folders, and folders only named
-    /// like the todo store, rename, move, set scope and delete like any
-    /// row. A `TODO.md` keeps its name but moves and deletes.
+    /// like the todo store, rename, move and delete like any row. A
+    /// `TODO.md` keeps its name but moves and deletes.
     #[test]
-    fn rows_inside_the_store_folders_rename_move_set_scope_and_delete() {
+    fn rows_inside_the_store_folders_rename_move_and_delete() {
         let (dir, notez, roots) = todo_fixture();
         let ctx = move_ctx(&roots);
         let config = Config::defaults();
@@ -1493,11 +1489,7 @@ mod tests {
                 );
             }
             assert!(
-                move_open(nodes, sections, at, &ctx, false, &config).is_ok(),
-                "{shown}"
-            );
-            assert!(
-                move_open(nodes, sections, at, &ctx, true, &config).is_ok(),
+                move_open(nodes, sections, at, &ctx, &config).is_ok(),
                 "{shown}"
             );
             assert!(
@@ -1527,11 +1519,8 @@ mod tests {
         let inside = marks_of(&["c.md", "_todos/work/w.md", "_todos/work/TODO.md"]);
         let items = bulk_delete_open(nodes, sections, &inside, Some("proj"), &config).unwrap();
         assert_eq!(items.len(), 3);
-        for fixed in [false, true] {
-            let (_, items) =
-                bulk_move_open(nodes, sections, &inside, &ctx, fixed, &config).unwrap();
-            assert_eq!(items.len(), 3, "fixed {fixed}");
-        }
+        let (_, items) = bulk_move_open(nodes, sections, &inside, &ctx, &config).unwrap();
+        assert_eq!(items.len(), 3);
 
         for name in ["_todos", "01_daily-logs"] {
             let set = marks_of(&["c.md", name]);
@@ -1540,12 +1529,8 @@ mod tests {
                 Some(format!("{name}/: {}", kept("delete", name)))
             );
             assert_eq!(
-                bulk_move_open(nodes, sections, &set, &ctx, false, &config).err(),
+                bulk_move_open(nodes, sections, &set, &ctx, &config).err(),
                 Some(format!("{name}/: {}", kept("move", name)))
-            );
-            assert_eq!(
-                bulk_move_open(nodes, sections, &set, &ctx, true, &config).err(),
-                Some(format!("{name}/: {}", kept("set scope", name)))
             );
         }
         assert_eq!(disk_entries(dir.path()), before);
@@ -1574,7 +1559,7 @@ mod tests {
         let set = [personal.join("c.md"), personal.join("ideas/a.md")];
         assert!(matches!(
             bulk_move_plan(&forest, &ctx, &set, Scope::Global, "_todos"),
-            Ok(Some(_))
+            Ok(_)
         ));
 
         let plan = move_plan(
