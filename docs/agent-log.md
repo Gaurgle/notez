@@ -362,6 +362,78 @@ stood in the handoff, then its In flight entries in the order they were
 written. In flight entries that cover several tickets at once are under
 "Wave and day notes" below.
 
+### NZ-88 (#117): a sync wave crosses the list when a sync finishes
+
+Filed by the owner session 2026-12-09 on his "write them up as tickets";
+run by lead `e74bbb17` on his "great. carry on". Branch
+`feat/nz-88-sync-wave`, base `b026888`. Architect check: fits with note
+(new `tui/sync_wave.rs` owns start, tick, wait and paint; the loops gain
+call sites). Worker opus medium, reviewer opus medium. Diff
+`20011b3b28e4` accepted with follow-up F1, which the lead ruled a needed
+change: on the board the wave's tick broke the wait loop before the
+file-change probe, so a synced pull reloaded about 500 ms late and the
+combined "vault synced; ... R to save and reload" message could not show.
+Diff `785a1221858d` accepted. Commit `2349256`, branch CI 48375858743
+green, checks on `b026888` 1026/5/204 green, gate holds. His look: "88 is
+good"; he asked why green (the header's `synced` colour) and kept it:
+"now its good as it is". Merged `242725a` on his "you can merge 88" while
+the macOS job of main run 48373346895 was still queued at GitHub. Open
+follow-ups on #117: no test reaches the loops' call sites or the
+`finished.is_none()` guard. Remember at the end: proposed to Andreas, not
+written: a path-scoped rule for `tui/todo.rs` that a tick which breaks
+the board's wait loop runs before the file-change probe.
+
+Observed, out of scope: none.
+
+NZ-88: review changes 1; fix cycles 1; owner decisions 0; worker 6; review 4; models standard/standard; usage 76812; 59977
+
+### NZ-86 (#115): a note created in a daily-logs folder gets today's date prefix
+
+His 2026-11-05 "daily logs should get stamped", filed 2026-11-08; run by
+lead `e74bbb17`. Branch `feat/nz-86-daily-log-date-prefix`, base
+`15448a9`. One re-scope before any edit (ruling on #115): the tree's `n`
+picks the date at a call site in `tui/tree/input.rs`, so that file was
+added for the call site; shape `DatePrefix { None, Quick, Log }` in
+`commands/add.rs`. Worker opus medium, reviewer opus medium accepted diff
+`00d2c35fca77` first. Commit `2de5a38`, branch CI 48370655199 green,
+combined check on `72b8fac` 1021/5/204 green, gate holds. His look: "86
+is good". Merged `b026888`; main run 48373346895 green on ubuntu, its
+macOS job was never acquired by a runner and was re-run. Follow-ups on
+#115: `starts_with_date` (add.rs) and `date_prefix` (rename.rs) are two
+checks for one idea; `commands/add.rs` is past 500 production lines.
+Remember at the end: see NZ-87.
+
+Observed, out of scope:
+- `crates/notez-core/src/core/note.rs:31`: `Note::filename(true)` reads `Local::now()` directly, so a quick note's prefix date can't be injected in tests.
+- `crates/notez-cli/src/commands/rename.rs:19`: `date_prefix` checks only the digit and dash shape, not a real date. `starts_with_date` in add.rs also rejects an invalid month, so the two rules differ slightly for inputs like `2026-13-08-x`.
+- `crates/notez-cli/src/commands/agenda.rs:100` `is_daily_log` matches any path component, so on an absolute path it would match a store root that is itself inside a folder with that name.
+
+NZ-86: review accepted first; fix cycles 0; owner decisions 0; worker 8; review 2; models standard/standard; usage 93633; 46532
+
+### NZ-87 (#116): S syncs in the tree and the todo board, g and set scope go
+
+Filed by the owner session 2026-12-09; run by lead `e74bbb17` on his "ok.
+do the tickets you think is best." Branch `feat/nz-87-shift-s-sync`, base
+`0102b28`. One re-scope before any edit (ruling on #116):
+`tui/tree/test_support.rs` passes the removed `fixed` flag; also three
+files for comment text. The lead asked for one cleanup before review (the
+dead `Option` on `resolve_bulk_move`). Worker opus medium, reviewer opus
+medium accepted diff `2c1e390d3232` first. Commit `61a5728`, branch CI
+48368285356 green, combined check on `5d2cb56` 1018/5/204 green, gate
+holds. His look: "87 is good". Merged `72b8fac`, main CI 48372844509
+green. Removed with the prompt: five set-scope tests (named on #116).
+Follow-ups on #116: two doc comments in `tree/bulk.rs`, the in-memory
+flags case of the scope-pair move test. Remember at the end: proposed to
+Andreas for the Relay failure table, not written: both re-scopes today
+came from a scope written from the ticket's file list; before writing a
+scope, `rg` the callers of every symbol the ticket removes or re-types,
+`test_support.rs` and the event loop's call sites included.
+
+Observed, out of scope:
+- `crates/notez-cli/Cargo.toml`: cargo warns about unused dependencies `dialoguer` and `rustyline`.
+
+NZ-87: review accepted first; fix cycles 0; owner decisions 0; worker 12; review 3; models standard/standard; usage 160585; 82305
+
 ### NZ-76 (#105): the rename popup edits only the stem; one fixed-name rule
 
 From Andreas's 2026-11-04 question ("perhaps we dont even let users
@@ -2016,6 +2088,13 @@ recorded queue, and set their priority. It does not answer the NZ-91 tag
 form, and it adds no merge authority for look changes. `main` was `0102b28`;
 the owner's 2026-12-09 commits (`2f28252`, `aa41e86`, `c578613`, `0102b28`,
 0.2.2) were made outside Relay.
+
+Later the same session, each in reply to the lead's Ready to integrate
+report: "91: A" (the NZ-91 model form, on #120); "87 is good. animation is
+another ticket i guess?"; "86 is good"; "great. carry on"; "great, 88 is
+good. is it green from a reason?"; "ok. now its good as it is. any other
+tickets to do today or should we stop here?"; "you can merge 88. then do
+ticket 89".
 
 ### 2026-12-08: owner session outside Relay (todoz board and preview)
 
