@@ -405,7 +405,9 @@ default mapping for them, so use `J`/`K` there or add the mappings
 listing every key of that view; `?` or `Esc` closes it, and `j`/`k` scroll
 it on a short terminal.
 
-**Filter and scope.** `/` filters the tree and the todo board. Its text
+**Filter and scope.** `/` filters the tree and the todo board. With a
+filter active, `/` reopens it with the cursor at the end, so you can add to
+it; Esc clears it. Its text
 words match fuzzily, as a case-insensitive subsequence (`flz` finds
 `fleetz`), and the matched characters are lit in each row; several words
 must all match. `#tag` words filter by tag as before: several of them must

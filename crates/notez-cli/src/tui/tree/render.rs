@@ -733,7 +733,7 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("tab", "scope", "set scope: next scope (personal, public, local, global)", theme::SAPPHIRE, Group::Edit, SETTING_SCOPE, Slot::Priority(3), None),
     key("y", "yes", "move to another scope: yes, move it", theme::RED, Group::Edit, CONFIRMING_MOVE, Slot::Priority(1), None),
     key("n/esc", "cancel", "move to another scope: cancel (any other key too), nothing moves", theme::PEACH, Group::Edit, CONFIRMING_MOVE, Slot::Priority(2), None),
-    key("/", "filter", "filter: fuzzy text (flz finds fleetz, matches lit) and #tag (starts a new filter)", theme::YELLOW, Group::Filter, BROWSE_AND_TAG, Slot::Priority(4), Some(Toggle::Filter)),
+    key("/", "filter", "filter: fuzzy text (flz finds fleetz, matches lit) and #tag (reopens the active one to add to it; esc clears)", theme::YELLOW, Group::Filter, BROWSE_AND_TAG, Slot::Priority(4), Some(Toggle::Filter)),
     key("@type", "type", "filter: @todo, @private, @public, @global, @docs, @scratch, @pinz (Pinz, none yet) show that type; several @ OR together", theme::YELLOW, Group::Filter, BROWSE, Slot::HelpOnly, None),
     key("0", "no #tags", "clear the filter's #tag tokens, keep its text and @type tokens (edit the filter, or s back to all, to drop those)", theme::YELLOW, Group::Filter, BROWSE, Slot::Priority(10), None),
     key("enter", "keep", "filter: keep the filter, back to the list", theme::GREEN, Group::Filter, FILTERING, Slot::Priority(1), None),

@@ -90,7 +90,7 @@ const TODO_KEYS: &[KeyHint] = &[
     key("esc", "cancel", "new / subtask / edit / due / category: cancel", theme::PEACH, Group::Edit, TEXT_ENTRY, Slot::Priority(2), None),
     key("\u{2190}/\u{2192}", "cursor", "text input: move the cursor", theme::TEXT, Group::Edit, TEXT_ENTRY, Slot::Priority(3), None),
     key("bksp", "delete", "text input: delete the char before the cursor", theme::TEXT, Group::Edit, TEXT_ENTRY, Slot::Priority(4), None),
-    key("/", "filter", "filter: fuzzy text + #tagname (starts a new filter)", theme::SAPPHIRE, Group::Filter, BOARD_AND_TAG, Slot::Priority(6), Some(Toggle::Filter)),
+    key("/", "filter", "filter: fuzzy text + #tagname (reopens the active one to add to it; esc clears)", theme::SAPPHIRE, Group::Filter, BOARD_AND_TAG, Slot::Priority(6), Some(Toggle::Filter)),
     key("enter", "keep", "filter: keep the filter, back to the list", theme::GREEN, Group::Filter, FILTERING, Slot::Priority(1), None),
     key("esc", "clear", "filter: clear it and close", theme::PEACH, Group::Filter, FILTERING, Slot::Priority(2), None),
     key("\u{2190}/\u{2192}", "cursor", "filter: move the cursor", theme::TEXT, Group::Filter, FILTERING, Slot::Priority(3), None),
@@ -3149,9 +3149,9 @@ fn event_loop(
             }
 
             KeyCode::Char('/') => {
+                // Reopen the current filter to extend it; Esc clears it.
                 search_mode = true;
-                search_buffer.clear();
-                cursor_pos = 0;
+                cursor_pos = search_buffer.len();
             }
 
             KeyCode::Char('g') => {

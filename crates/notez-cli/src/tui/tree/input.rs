@@ -1685,9 +1685,9 @@ pub(super) fn event_loop(
                 }
             }
             KeyCode::Char('/') => {
+                // Reopen the current filter to extend it; Esc clears it.
                 search_mode = true;
-                search_buffer.clear();
-                cursor_pos = 0;
+                cursor_pos = search_buffer.len();
             }
             KeyCode::Char('0') => {
                 if search_buffer.split_whitespace().any(|t| t.starts_with('#')) {
