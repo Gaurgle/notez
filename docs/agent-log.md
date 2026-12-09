@@ -379,8 +379,8 @@ good"; he asked why green (the header's `synced` colour) and kept it:
 "now its good as it is". Merged `242725a` on his "you can merge 88" while
 the macOS job of main run 48373346895 was still queued at GitHub. Open
 follow-ups on #117: no test reaches the loops' call sites or the
-`finished.is_none()` guard. Remember at the end: proposed to Andreas, not
-written: a path-scoped rule for `tui/todo.rs` that a tick which breaks
+`finished.is_none()` guard. Remember at the end: written on his "can we fix these?" as
+`.claude/rules/tui-todo-loop.md`: a tick which breaks
 the board's wait loop runs before the file-change probe.
 
 Observed, out of scope: none.
@@ -423,8 +423,8 @@ medium accepted diff `2c1e390d3232` first. Commit `61a5728`, branch CI
 holds. His look: "87 is good". Merged `72b8fac`, main CI 48372844509
 green. Removed with the prompt: five set-scope tests (named on #116).
 Follow-ups on #116: two doc comments in `tree/bulk.rs`, the in-memory
-flags case of the scope-pair move test. Remember at the end: proposed to
-Andreas for the Relay failure table, not written: both re-scopes today
+flags case of the scope-pair move test. Remember at the end: written on
+his "can we fix these?" (coordinator step 1, Relay changelog): both re-scopes today
 came from a scope written from the ticket's file list; before writing a
 scope, `rg` the callers of every symbol the ticket removes or re-types,
 `test_support.rs` and the event loop's call sites included.

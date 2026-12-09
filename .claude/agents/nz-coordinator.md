@@ -63,7 +63,11 @@ applies; the same section says when it surveys and checks branches.
    and worktree yourself under `.claude/worktrees/<ticket>`, for example
    `git worktree add -b fix/<ticket>-<slug> .claude/worktrees/<ticket> <base>`.
    Write the allowed files to `<worktree>/.claude/relay-scope` (format in
-   `scripts/relay-scope`); the guard hook enforces it on every write. To
+   `scripts/relay-scope`); the guard hook enforces it on every write.
+   Before you write it, search for the callers of every symbol the ticket
+   removes or changes the type of, test helpers and event-loop call sites
+   included, and add their files; the ticket's file list is a starting
+   point, not the scope. To
    change a scope later, `rm` the file and write it again. For a
    merge-resolution cycle, list the ticket's allowed files plus the
    conflicted files; the script then judges the staged tree against
