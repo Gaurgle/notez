@@ -76,6 +76,9 @@ format.
 
 ### Tree browser
 
+The workspace version is 0.2.2. No change to `notez-core` or to any on-disk
+format.
+
 - An editor pane with vim keys: `e` edits the selected file beside the tree
   with a live preview. Normal, insert, visual and visual-line modes, counts,
   operators with motions and text objects, undo and redo, `/` search and a
