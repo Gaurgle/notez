@@ -563,13 +563,53 @@ pub(super) fn pane_keys(keys: Vec<KeyHint>, focus: Pane) -> Vec<KeyHint> {
         .collect()
 }
 
-/// The title of a pane: its number (the key that focuses it) in the pane
-/// number style, then `rest`.
-pub(super) fn pane_title(pane: Pane, focus: Pane, rest: Vec<Span<'static>>) -> Line<'static> {
-    let mut spans = vec![Span::styled(
-        format!(" {} ", pane.number()),
-        theme::pane_number(pane == focus),
-    )];
+/// The header word of the file pane, after its number.
+pub(super) const FILES_HEADER: &str = "files";
+
+/// The header word of the preview pane.
+pub(super) const PREVIEW_HEADER: &str = "preview";
+
+/// The header of the editor pane: the file name follows the dot.
+pub(super) const EDITOR_HEADER: &str = "editor \u{b7}";
+
+/// The title of a pane in a border `width` columns wide: its number (the
+/// key that focuses it), its header word, then `rest`.
+pub(super) fn pane_title(
+    pane: Pane,
+    focus: Pane,
+    rest: Vec<Span<'static>>,
+    width: usize,
+) -> Line<'static> {
+    let header = match pane {
+        Pane::List => FILES_HEADER,
+        Pane::Preview => PREVIEW_HEADER,
+    };
+    numbered_title(pane.number(), header, pane == focus, rest, width)
+}
+
+/// The columns `header` takes in a title, with the space after it.
+pub(super) fn header_cols(header: &str) -> usize {
+    text_width(header) + 1
+}
+
+/// A pane title led by `number` and the pane's `header` word, both lit
+/// when the pane has focus, then `rest`. While the editor is open it is
+/// pane 2 and the preview is pane 3. In a border too narrow (`width`
+/// columns) for all of it the header word is left out, so the number and
+/// `rest` keep their room.
+pub(super) fn numbered_title(
+    number: u8,
+    header: &str,
+    lit: bool,
+    rest: Vec<Span<'static>>,
+    width: usize,
+) -> Line<'static> {
+    let style = theme::pane_number(lit);
+    let mut spans = vec![Span::styled(format!(" {number} "), style)];
+    let used = 3 + header_cols(header) + rest.iter().map(Span::width).sum::<usize>();
+    if used <= width {
+        spans.push(Span::styled(format!("{header} "), style));
+    }
     spans.extend(rest);
     Line::from(spans)
 }
@@ -653,6 +693,15 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("click", "select", "click a pane to focus it; a row to select it and toggle a directory", theme::TEXT, Group::Navigate, BROWSE, Slot::HelpOnly, None),
     key("drag", "split", "drag the grip on the border between the panes to resize them", theme::LAVENDER, Group::View, BROWSE, Slot::HelpOnly, None),
     key("o", "open", "open file / toggle directory (also Enter)", theme::GREEN, Group::Edit, BROWSE, Slot::Priority(1), None),
+    key("e", "edit", "edit the note in a vim-style pane beside the tree, the preview following live", theme::GREEN, Group::Edit, BROWSE, Slot::Priority(10), None),
+    key("i a o", "insert", "editor: insert mode (also I A O s S); esc returns to normal mode", theme::GREEN, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("d c y", "operate", "editor: delete / change / yank with a motion or text object (dw, ciw, d$, yy, 3dd), > < indent; x r J p P as in vim", theme::TEXT, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("v V", "select", "editor: select characters / lines, then y d c > < J p", theme::MAUVE, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("u", "undo", "editor: undo; ctrl-r redoes", theme::TEXT, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("/ n N", "search", "editor: search forward (? backward), next, previous; esc clears the highlight", theme::YELLOW, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key(":w :q", "save", "editor: :w saves (ctrl-s in any mode), :q closes (refused when unsaved), :wq :x ZZ save and close, :q! ZQ discard; q closes and asks when unsaved", theme::GREEN, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("ctrl-w", "panes", "editor: ctrl-w h / l / w, or tab, moves focus between tree, editor and preview; ctrl-w < > move the editor's right border, ctrl-w = resets, ctrl-w v (or a click on the vim / plain label in the editor's border) switches between vim keys and plain typing", theme::LAVENDER, Group::Edit, BROWSE, Slot::HelpOnly, None),
+    key("1 2 3", "panes", "while editing, from the tree or the preview: 1 2 3 focus a pane, < > move the focused pane's border, = resets to 1/5 2/5 2/5, e edits the selected file instead, esc returns to the editor", theme::LAVENDER, Group::Edit, BROWSE, Slot::HelpOnly, None),
     key("t", "tags", "tag mode on / off", theme::PEACH, Group::Edit, BROWSE_AND_TAG, Slot::Priority(2), Some(Toggle::Tag)),
     key("r", "rename", "rename note or folder", theme::MAUVE, Group::Edit, BROWSE, Slot::Priority(6), None),
     key("1-5", "toggle", "tag mode: toggle tag 1 to 5 on the note", theme::PEACH, Group::Edit, TAGGING, Slot::Priority(1), None),
@@ -696,6 +745,7 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key("f", "focus", "focus the current section (again to leave)", theme::GREEN, Group::View, BROWSE, Slot::Priority(3), Some(Toggle::Focus)),
     key("s", "scopes", "show the next scope: all, scratch, project, global, then the types private, public, docs, todo (the header names it; @type tokens narrow it further, and back on all they are dropped)", theme::SAPPHIRE, Group::View, BROWSE, Slot::Priority(10), None),
     key("v", "view all", "expand all / collapse all sections", theme::SAPPHIRE, Group::View, BROWSE, Slot::Priority(5), Some(Toggle::ExpandAll)),
+    key("i", "info", "show / hide the inspector under the list: path, type, size, line and word counts, modified time, note dates and tags of the row under the cursor (of the edited file while editing)", theme::SAPPHIRE, Group::View, BROWSE, Slot::Priority(10), None),
     key("R", "reload", "reload the tree from disk (it also reloads by itself, within 2 s of idle, when a shown folder changes)", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
     key("g", "git sync", "sync the vault now, as quitting does: save tags, commit, pull, push (in the background; the header shows syncing, then the result, and the tree reloads if files changed)", theme::SAPPHIRE, Group::View, BROWSE, Slot::HelpOnly, None),
     // In the footer only while a markdown note is selected; see `tree_keys`.
@@ -948,7 +998,7 @@ mod tests {
     #[test]
     fn normal_and_focus_footers_hint_the_browse_keys() {
         let expected = vec![
-            "o", "t", "r", "n", "N", "m", "S", "space", "d", "/", "0", "f", "s", "v", "?", "J/K",
+            "o", "e", "t", "r", "n", "N", "m", "S", "space", "d", "/", "0", "f", "s", "v", "i", "?", "J/K",
             "1/2", "tab", "</>", "=", "q",
         ];
         assert_eq!(shown_keys(Mode::Normal, &[], 200), expected);
@@ -1234,12 +1284,28 @@ mod tests {
             theme::border_focused()
         );
         assert_ne!(theme::border_focused(), theme::border());
-        let list = pane_title(Pane::List, Pane::List, vec![Span::raw("notes ")]);
-        assert_eq!(text_of(&list), " 1 notes ");
+        let list = pane_title(Pane::List, Pane::List, Vec::new(), 40);
+        assert_eq!(text_of(&list), " 1 files ");
         assert_eq!(list.spans[0].style, theme::pane_number(true));
-        let preview = pane_title(Pane::Preview, Pane::List, vec![Span::raw("preview ")]);
-        assert_eq!(text_of(&preview), " 2 preview ");
+        assert_eq!(list.spans[1].style, theme::pane_number(true), "the header is lit too");
+        let preview = pane_title(Pane::Preview, Pane::List, vec![Span::raw("a.md ")], 40);
+        assert_eq!(text_of(&preview), " 2 preview a.md ");
         assert_eq!(preview.spans[0].style, theme::pane_number(false));
+        assert_eq!(preview.spans[1].style, theme::pane_number(false));
+    }
+
+    #[test]
+    fn a_title_too_wide_for_its_border_drops_the_header_word_first() {
+        let rest = || vec![Span::raw("a-long-name.md ")];
+        let fits = numbered_title(3, PREVIEW_HEADER, false, rest(), 26);
+        assert_eq!(text_of(&fits), " 3 preview a-long-name.md ");
+        let narrow = numbered_title(3, PREVIEW_HEADER, false, rest(), 25);
+        assert_eq!(text_of(&narrow), " 3 a-long-name.md ");
+        let editor = numbered_title(2, EDITOR_HEADER, true, vec![Span::raw("a.md ")], 40);
+        assert_eq!(text_of(&editor), " 2 editor \u{b7} a.md ");
+        // Alone, the header needs only its own room.
+        assert_eq!(text_of(&numbered_title(1, FILES_HEADER, true, Vec::new(), 9)), " 1 files ");
+        assert_eq!(text_of(&numbered_title(1, FILES_HEADER, true, Vec::new(), 8)), " 1 ");
     }
 
     #[test]

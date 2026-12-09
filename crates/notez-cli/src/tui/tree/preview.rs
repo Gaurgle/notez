@@ -417,6 +417,18 @@ impl Preview {
         })
     }
 
+    /// The preview of unsaved `content` for the file at `path`, as
+    /// [`Preview::file_lines_for`] draws a file that is not a todo document,
+    /// uncached: the editor pane keeps its own copy.
+    pub(super) fn buffer_lines(&self, path: &Path, content: &str, width: u16) -> Vec<Line<'static>> {
+        let rendered = self.mode == PreviewMode::Rendered && is_markdown(path);
+        let plain = self.mode == PreviewMode::Raw && !is_markdown(path);
+        let language = file_language(path).filter(|_| {
+            !rendered && !plain && !is_too_large_to_highlight(content.len() as u64)
+        });
+        content_preview_lines(content, rendered, width, language)
+    }
+
     /// [`Preview::file_lines_for`] a file that is not a todo document.
     #[cfg(test)]
     pub(super) fn file_lines(&mut self, path: &Path, width: u16) -> &[Line<'static>] {
@@ -468,6 +480,23 @@ impl Preview {
     }
 }
 
+/// The preview lines of `content`: rendered markdown wrapped to `width`, or
+/// the raw lines, highlighted as `language` when there is one.
+fn content_preview_lines(
+    content: &str,
+    rendered: bool,
+    width: u16,
+    language: Option<Language>,
+) -> Vec<Line<'static>> {
+    if rendered {
+        return markdown::render_markdown(content, width);
+    }
+    match language {
+        Some(language) => highlighted_preview_lines(content, language),
+        None => content.lines().map(raw_preview_line).collect(),
+    }
+}
+
 /// Reads `path` and builds its preview lines; see [`Preview::file_lines`].
 fn file_preview_lines(
     path: &Path,
@@ -481,11 +510,7 @@ fn file_preview_lines(
             let items = todo::load_single_todo(path, "");
             todo_preview_lines(&content, &items, width)
         }
-        Ok(content) if rendered => markdown::render_markdown(&content, width),
-        Ok(content) => match language {
-            Some(language) => highlighted_preview_lines(&content, language),
-            None => content.lines().map(raw_preview_line).collect(),
-        },
+        Ok(content) => content_preview_lines(&content, rendered, width, language),
         Err(_) => vec![Line::from(Span::styled(
             "  unable to read file",
             Style::default().fg(theme::OVERLAY),
@@ -1207,7 +1232,7 @@ mod tests {
     fn the_browse_footer_leads_with_the_mark_count_and_no_file_type() {
         let keys = tree_keys(Some(PreviewToggle::markdown(PreviewMode::Rendered)));
         let marks = text_of(&browse_footer(&keys, 3, Mode::Normal, &[], 200));
-        assert!(marks.starts_with(" 3 marked  open  tags"), "{marks}");
+        assert!(marks.starts_with(" 3 marked  open  edit  tags"), "{marks}");
         let hints = browse_footer(&keys, 0, Mode::Normal, &[], 200);
         assert_eq!(
             text_of(&hints),

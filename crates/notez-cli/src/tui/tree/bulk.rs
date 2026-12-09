@@ -1234,7 +1234,7 @@ mod tests {
     #[test]
     fn the_footer_leads_with_the_mark_count_then_the_hints() {
         let rendered = text_of(&lead_with_hints(marked_lead(3), Mode::Normal, &[], 200));
-        assert!(rendered.starts_with(" 3 marked  open  tags"), "{rendered}");
+        assert!(rendered.starts_with(" 3 marked  open  edit  tags"), "{rendered}");
         assert!(
             rendered.contains("space mark") && rendered.trim_end().ends_with("quit"),
             "{rendered}"

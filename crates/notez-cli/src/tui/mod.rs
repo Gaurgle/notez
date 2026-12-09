@@ -8,6 +8,7 @@
 #![allow(dead_code)]
 
 pub mod clipboard;
+pub mod edit_panes;
 pub mod footer;
 pub mod header;
 pub mod help;
@@ -28,6 +29,7 @@ pub mod todo;
 pub mod todo_card;
 pub mod todo_rows;
 pub mod tree;
+pub mod vim_edit;
 mod yank;
 
 use std::io::{Stdout, stdout};

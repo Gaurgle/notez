@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::tui::notice::Notice;
+use crate::tui::edit_panes::Border;
 use crate::tui::prompt::Prompt;
 use crate::tui::sync::VaultSync;
 #[cfg(test)]
@@ -115,6 +116,15 @@ pub(super) fn event_loop(
     let mut dirty = header::vault_dirty_count(config.notez_root_path(), ctx.sync);
     // A sync moved `HEAD`: reload as `R` does once no prompt or mode is open.
     let mut sync_reload = false;
+    // The editor pane (`e`), and the three panes' split and focus while it
+    // is open; the split is kept from one editor to the next.
+    let mut editor: Option<Editor> = None;
+    let mut edit_panes = EditPanes::default();
+    // Vim keys or plain typing in the editor (Ctrl-w v, or a click on the
+    // label in its border). Session only: a setting would seed it here.
+    let mut editor_keys = EditorKeys::default();
+    // The details panel under the list (`i`).
+    let mut inspector = Inspector::default();
 
     loop {
         let nodes = &mut forest.nodes;
@@ -128,7 +138,7 @@ pub(super) fn event_loop(
         // filter changes; matches inside collapsed dirs would stay hidden.
         let f = parse_filter(&search_buffer);
         if !f.is_empty() && search_buffer != prev_filter_buffer {
-            let keep = compute_filter_keep(nodes, &f);
+            let keep = filter_opens(nodes, &f);
             for (i, k) in keep.iter().enumerate() {
                 if *k && nodes[i].is_dir {
                     nodes[i].expanded = true;
@@ -211,6 +221,16 @@ pub(super) fn event_loop(
                 panes.fit(rows[0].width);
                 // The border strip between the panes carries only the grip.
                 let (list_area, _, preview_area) = panes.layout(rows[0]);
+                // While editing, three panes share the body (`edit_panes`).
+                // Too narrow for the tree, it is drawn under the editor.
+                let editing = editor.is_some();
+                let (list_area, editor_rect, preview_area) = if editing {
+                    edit_panes.fit(rows[0].width);
+                    let rects = edit_panes.layout(rows[0]);
+                    (rects.tree.unwrap_or(rows[0]), Some(rects.editor), rects.preview)
+                } else {
+                    (list_area, None, preview_area)
+                };
                 body_area = rows[0];
                 let inner_width = list_text_width(list_area.width);
 
@@ -230,7 +250,13 @@ pub(super) fn event_loop(
                     yank_flash.row_style(drawn_at),
                 );
 
-                let header = pane_title(Pane::List, panes.focus, Vec::new());
+                let header_width = usize::from(list_area.width.saturating_sub(2));
+                let header = if editing {
+                    let lit = edit_panes.focus == EditPane::Tree;
+                    numbered_title(1, FILES_HEADER, lit, Vec::new(), header_width)
+                } else {
+                    pane_title(Pane::List, panes.focus, Vec::new(), header_width)
+                };
 
                 // Filter strip (mirrors the todoz board).
                 let active_tags = filter::parse(&search_buffer)
@@ -314,10 +340,16 @@ pub(super) fn event_loop(
 
                 let block = list_block()
                     .title(header)
-                    .border_style(pane_border(Pane::List, panes.focus, border_mode));
+                    .border_style(if editing {
+                        edit_pane_border(EditPane::Tree, edit_panes.focus)
+                    } else {
+                        pane_border(Pane::List, panes.focus, border_mode)
+                    });
                 let inner_chunks = list_chunks(list_area);
+                // The inspector takes its rows from the bottom of the list.
+                let (list_rows, inspector_area) = inspector.split(inner_chunks[2]);
                 filter_strip_area = inner_chunks[0];
-                list_inner_area = inner_chunks[2];
+                list_inner_area = list_rows;
                 visible_for_mouse = visible.clone();
 
                 frame.render_widget(block, list_area);
@@ -337,7 +369,7 @@ pub(super) fn event_loop(
                             format!("  {}", empty_state_text(&ctx.title)),
                             Style::default().fg(theme::OVERLAY),
                         ))),
-                        inner_chunks[2],
+                        list_rows,
                     );
                 } else if let Some(text) = &no_rows {
                     frame.render_widget(
@@ -345,7 +377,7 @@ pub(super) fn event_loop(
                             format!("  {text}"),
                             Style::default().fg(theme::OVERLAY),
                         ))),
-                        inner_chunks[2],
+                        list_rows,
                     );
                 } else {
                     if let Some(folder) = pending_reveal {
@@ -354,24 +386,43 @@ pub(super) fn event_loop(
                             &visible,
                             folder,
                             state.offset(),
-                            usize::from(inner_chunks[2].height),
+                            usize::from(list_rows.height),
                         );
                     }
                     let rows = items.len();
-                    frame.render_stateful_widget(tree_list(items), inner_chunks[2], &mut state);
+                    frame.render_stateful_widget(tree_list(items), list_rows, &mut state);
                     if let Some(sweep) = yank_flash.sweep(drawn_at) {
-                        paint_sweep(frame.buffer_mut(), inner_chunks[2], &state, rows, sweep);
+                        paint_sweep(frame.buffer_mut(), list_rows, &state, rows, sweep);
                     }
                 }
 
+                // The inspector describes the edited file, else the cursor's row.
+                if let Some(area) = inspector_area {
+                    let idx = editor
+                        .as_ref()
+                        .and_then(|ed| nodes.iter().position(|n| n.path == ed.path()))
+                        .unwrap_or(real_idx);
+                    let subject = Subject::of(nodes, sections, idx).filter(|_| !visible.is_empty());
+                    inspector.render(frame, area, subject.as_ref());
+                }
+
+                // While editing the preview shows the buffer, whatever row
+                // the tree's cursor is on.
                 if real_idx != last_preview_idx {
-                    preview_scroll = 0;
+                    if !editing {
+                        preview_scroll = 0;
+                    }
                     last_preview_idx = real_idx;
                 }
 
                 // A folded preview is neither read nor drawn; its cache entry
                 // stays for the unfold. Nothing is left to scroll meanwhile.
                 if let Some(preview_area) = preview_area {
+                    // While editing, the title is the edited file's.
+                    let real_idx = editor
+                        .as_ref()
+                        .and_then(|ed| nodes.iter().position(|n| n.path == ed.path()))
+                        .unwrap_or(real_idx);
                     // The pane number replaces the dots' leading space.
                     let flags = if real_idx < nodes.len() {
                         nodes[real_idx].flags
@@ -396,8 +447,10 @@ pub(super) fn event_loop(
                     let mut bottom_titles = Vec::new();
                     if let Some(node) = preview_file {
                         let root = &sections[node.section].root;
+                        // The header word keeps its room: the root goes first.
                         let title_width = border_width
-                            .saturating_sub(text_width(&format!(" {} ", Pane::Preview.number())));
+                            .saturating_sub(text_width(&format!(" {} ", Pane::Preview.number())))
+                            .saturating_sub(header_cols(PREVIEW_HEADER));
                         preview_title_spans =
                             with_section_root(preview_title_spans, &tilde_path(root), title_width);
                         if let Some(suffix) = file_suffix(&node.path, false) {
@@ -418,25 +471,38 @@ pub(super) fn event_loop(
                             bottom_titles.extend(right);
                         }
                     }
-                    let mut preview_block = Block::default().title(pane_title(
-                        Pane::Preview,
-                        panes.focus,
-                        preview_title_spans,
-                    ));
+                    let mut preview_block = Block::default().title(if editing {
+                        let lit = edit_panes.focus == EditPane::Preview;
+                        numbered_title(3, PREVIEW_HEADER, lit, preview_title_spans, border_width)
+                    } else {
+                        pane_title(Pane::Preview, panes.focus, preview_title_spans, border_width)
+                    });
                     for title in bottom_titles {
                         preview_block = preview_block.title_bottom(title);
                     }
                     let preview_block = preview_block
                         .borders(Borders::ALL)
-                        .border_style(pane_border(Pane::Preview, panes.focus, border_mode))
+                        .border_style(if editing {
+                            edit_pane_border(EditPane::Preview, edit_panes.focus)
+                        } else {
+                            pane_border(Pane::Preview, panes.focus, border_mode)
+                        })
                         .border_type(ratatui::widgets::BorderType::Rounded)
                         .padding(Padding::new(1, 1, 0, 0));
                     let preview_width = preview_block.inner(preview_area).width;
 
                     // Preview pane: file content (cached), or a directory listing.
+                    // The live preview follows the editor's cursor line.
+                    let follow = editor.as_mut().and_then(|ed| {
+                        ed.follow_preview(&preview, preview_width, preview_area.height.saturating_sub(2))
+                    });
+                    if let Some(scroll) = follow {
+                        preview_scroll = scroll;
+                    }
                     let dir_lines: Vec<Line>;
-                    let preview_lines: &[Line] =
-                        if real_idx < nodes.len() && !nodes[real_idx].is_dir {
+                    let preview_lines: &[Line] = if let Some(ed) = editor.as_mut() {
+                        ed.preview_lines(&preview, preview_width)
+                    } else if real_idx < nodes.len() && !nodes[real_idx].is_dir {
                             preview.file_lines_for(&nodes[real_idx].path, preview_width, is_todo_note(&nodes[real_idx]))
                         } else {
                             dir_lines = if real_idx < nodes.len() {
@@ -495,13 +561,18 @@ pub(super) fn event_loop(
 
                 // The grip on the border strip, from the same layout the
                 // drag hit test uses; lit while it is being dragged.
-                if let Some(grip) = panes.grip(rows[0]) {
-                    for y in grip.y..grip.y + grip.height {
-                        if let Some(cell) = frame.buffer_mut().cell_mut((grip.x, y)) {
-                            cell.set_symbol(panes::GRIP);
-                            cell.set_style(theme::grip(panes.dragging));
+                // While editing, the editor goes over the body first, then
+                // a grip on each of the three panes' two borders.
+                if let (Some(ed), Some(rect)) = (editor.as_mut(), editor_rect) {
+                    ed.render(frame, rect, edit_panes.focus == EditPane::Editor);
+                    let borders = [Border::Tree, Border::Editor];
+                    for (border, grip) in borders.into_iter().zip(edit_panes.grips(rows[0])) {
+                        if let Some(grip) = grip {
+                            draw_grip(frame, grip, edit_panes.dragging == Some(border));
                         }
                     }
+                } else if let Some(grip) = panes.grip(rows[0]) {
+                    draw_grip(frame, grip, panes.dragging);
                 }
 
                 // Status bar.
@@ -533,6 +604,13 @@ pub(super) fn event_loop(
                     panes.focus,
                 );
                 let status = match slot {
+                    _ if editor
+                        .as_ref()
+                        .is_some_and(|ed| ed.confirming() || status_message.is_none()) =>
+                    {
+                        let ed = editor.as_ref().expect("checked by the guard");
+                        ed.footer(edit_panes.focus, width)
+                    }
                     _ if confirm_delete.is_some() => {
                         let prompt = confirm_delete.as_ref().expect("checked by the guard");
                         lead_with_hints(delete_lead(prompt), Mode::ConfirmDelete, &toggles, width)
@@ -655,11 +733,14 @@ pub(super) fn event_loop(
                 }
             })
             .context("failed to draw")?;
+        if let Some(ed) = editor.as_mut() {
+            ed.sync_cursor_shape(edit_panes.focus == EditPane::Editor);
+        }
 
         // Wait for input. Each `PROBE_INTERVAL` without any, probe the disk
         // unless a prompt, mode, the help overlay or a drag is open; only a
         // change ends the wait without an event, to reload and redraw.
-        let can_probe = !(input_open || help.open || panes.dragging);
+        let can_probe = !(input_open || help.open || panes.dragging || editor.is_some());
         // After a sync that moved `HEAD`, the same reload as `R`, cursor on
         // its path, and the pulled `.tags` become the tag baseline.
         if sync_reload && can_probe {
@@ -771,6 +852,31 @@ pub(super) fn event_loop(
                 }
                 continue;
             }
+            // While the editor is open the mouse works on its three panes.
+            if let Some(ed) = editor.as_mut() {
+                match edit_mouse(ed, &mut edit_panes, body_area, mouse) {
+                    EditMouse::ScrollPreview { down } => {
+                        let delta = if down { WHEEL_STEP } else { -WHEEL_STEP };
+                        preview_scroll = scrolled(preview_scroll, delta, preview_max);
+                    }
+                    EditMouse::TreeWheel { down } => {
+                        let step = if down { 1 } else { -1 };
+                        if (down && sel + 1 < visible.len()) || (!down && sel > 0 && sel < visible.len()) {
+                            navigate(nodes, &mut state, &visible, sel, real_idx, focus_active, step);
+                        }
+                    }
+                    EditMouse::TreeClick => {
+                        let at = Position { x: mouse.column, y: mouse.row };
+                        let row = state.offset() + usize::from(mouse.row.saturating_sub(list_inner_area.y));
+                        if list_inner_area.contains(at) && row < visible_for_mouse.len() {
+                            state.select(Some(row));
+                        }
+                    }
+                    EditMouse::Done => {}
+                }
+                editor_keys = ed.keys();
+                continue;
+            }
             match mouse.kind {
                 // The wheel scrolls the pane under the pointer: the preview
                 // by `WHEEL_STEP` lines, the list by moving the cursor a row,
@@ -864,6 +970,71 @@ pub(super) fn event_loop(
         };
         if key.kind != KeyEventKind::Press {
             continue;
+        }
+
+        // While the editor is open it takes every key when it has focus or
+        // its leave prompt shows. With the tree or the preview focused,
+        // `outside_key` lets only navigation through to the handling below,
+        // and a quit asks first, so unsaved changes are never dropped.
+        if let Some(ed) = editor.as_mut() {
+            let ctrl_c = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
+            let selected_file = nodes.get(real_idx).filter(|n| !n.is_dir).map(|n| n.path.clone());
+            let in_editor = edit_panes.focus == EditPane::Editor && !help.open;
+            let outcome = if ed.confirming() || in_editor {
+                Some(ed.handle_key(key, &mut crate::tui::clipboard::copy))
+            } else if help.open && !ctrl_c {
+                None
+            } else {
+                let page = preview_page(preview_height);
+                match outside_key(key, &mut edit_panes, body_area.width, page) {
+                    OutsideKey::Pass => None,
+                    OutsideKey::Done => Some(EditorOutcome::default()),
+                    OutsideKey::Quit => Some(ed.request_leave(Leave::Quit)),
+                    OutsideKey::ScrollPreview(delta) => {
+                        preview_scroll = scrolled(preview_scroll, delta, preview_max);
+                        Some(EditorOutcome::default())
+                    }
+                    OutsideKey::Refused => Some(EditorOutcome::message(REFUSED)),
+                    OutsideKey::Open { or_pass } => match selected_file {
+                        None if or_pass => None,
+                        None => Some(EditorOutcome::default()),
+                        Some(path) => Some(ed.switch_to(path, &mut edit_panes)),
+                    },
+                }
+            };
+            if let Some(outcome) = outcome {
+                status_message.set(None);
+                match &outcome.saved {
+                    Some(Ok(())) => {
+                        dirty.mark_stale();
+                        status_message.flash(format!("saved {}", file_name_of(ed.path())), Instant::now());
+                    }
+                    Some(Err(message)) => status_message.set(Some(message.clone())),
+                    None => {}
+                }
+                if outcome.message.is_some() {
+                    status_message.set(outcome.message.clone());
+                }
+                apply_pane_action(&outcome, &mut edit_panes, body_area.width);
+                editor_keys = ed.keys();
+                if outcome.close {
+                    preview_scroll = 0;
+                    edit_panes.focus = EditPane::Editor;
+                    let open = |path| Editor::open_with(path, editor_keys);
+                    editor = match outcome.open.as_deref().map(open) {
+                        Some(Ok(opened)) => Some(opened),
+                        Some(Err(message)) => {
+                            status_message.set(Some(message));
+                            None
+                        }
+                        None => None,
+                    };
+                }
+                if outcome.quit {
+                    break;
+                }
+                continue;
+            }
         }
 
         if key.code == KeyCode::Char('c')
@@ -1257,7 +1428,13 @@ pub(super) fn event_loop(
                     search_mode = false;
                     cursor_pos = 0;
                     if key.code == KeyCode::Esc {
+                        // Browsing goes on from the row the filter found.
+                        let row = compute_visible(nodes, &search_buffer)
+                            .get(state.selected().unwrap_or(0))
+                            .copied();
                         search_buffer.clear();
+                        keep_cursor_on(nodes, &mut state, &search_buffer, row);
+                        continue;
                     }
                 }
                 KeyCode::Left => {
@@ -1312,7 +1489,27 @@ pub(super) fn event_loop(
 
         match key.code {
             KeyCode::Char('q') => break,
-            KeyCode::Esc => browse_escape(&mut marks, &mut search_buffer),
+            KeyCode::Char('i') => inspector.shown = !inspector.shown,
+            KeyCode::Char('e') => {
+                if let Some(node) = nodes.get(real_idx).filter(|n| !n.is_dir) {
+                    match Editor::open_with(&node.path, editor_keys) {
+                        Ok(opened) => {
+                            // The tree pane's keys read the list's focus.
+                            panes.focus(Pane::List);
+                            edit_panes.focus = EditPane::Editor;
+                            edit_panes.dragging = None;
+                            editor = Some(opened);
+                            preview_scroll = 0;
+                        }
+                        Err(message) => status_message.set(Some(message)),
+                    }
+                }
+            }
+            KeyCode::Esc => {
+                let row = visible.get(selected).copied();
+                browse_escape(&mut marks, &mut search_buffer);
+                keep_cursor_on(nodes, &mut state, &search_buffer, row);
+            }
             KeyCode::Char(' ') => {
                 if let Some(message) =
                     press_space(&mut marks, nodes, &mut state, &visible, focus_active)

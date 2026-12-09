@@ -76,6 +76,26 @@ format.
 
 ### Tree browser
 
+- An editor pane with vim keys: `e` edits the selected file beside the tree
+  with a live preview. Normal, insert, visual and visual-line modes, counts,
+  operators with motions and text objects, undo and redo, `/` search and a
+  `:` line (`:w`, `:q`, `:wq`, `:x`, `:q!`). The footer shows the mode as a
+  badge, the gutter shows relative line numbers, and insert mode has a bar
+  cursor. Unsaved changes are never dropped silently.
+- While editing, the tree, the editor and the preview are three panes at
+  1/5, 2/5, 2/5. Both borders have a grip to drag; `<` `>` move the focused
+  pane's border and `=` resets. Ctrl-w `h`/`l`/`w` or Tab move focus from
+  the editor, and `e` on another file in the tree switches to it.
+- Vim keys in the editor can be turned off for plain typing: Ctrl-w `v`, or
+  a click on the `vim` / `plain` label in the editor's border. Session only.
+- Every pane names itself on its top border: ` 1 files `, ` 2 preview ` and
+  ` 2 editor · name.md `.
+- An inspector under the list (`i`): path, type, size, line and word counts,
+  modified time, note dates and tags of the row under the cursor, or what a
+  folder holds. Read once per change on disk, never on a redraw.
+- The filter keeps its find: a folder found by its name opens onto its
+  contents (tag and `@type` tokens still apply), and Esc clears the filter
+  with the cursor left on the found row, in the full tree.
 - Sections and folders show the board's mauve fold chevron in place of the
   grey triangles.
 

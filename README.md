@@ -450,6 +450,79 @@ meanwhile `2` and `Tab` do nothing, and a preview you folded yourself stays
 folded. The split, focus and fold are not saved between runs, and a folded
 preview reads nothing from disk.
 
+**Pane headers.** Each pane names itself on its top border after its
+number: ` 1 files `, ` 2 preview ` (` 3 preview ` while editing) and
+` 2 editor · name.md `. The preview keeps the tag dots, file name and
+section root after its header, and the editor its `modified` marker. On a
+pane too narrow for all of it the section root goes first, then the header
+word, then the file name is cut.
+
+**Inspector.** `i` shows or hides a details panel at the bottom of the file
+pane, for the row under the cursor, or for the file being edited. It is on
+when the browser opens and hides on its own when the pane is too short to
+leave the list six rows. For a file it shows the section-relative path, the
+section root, the type (`@todo`, `@private` and so on, or the section when
+it has none), the size with line and word counts, the modified time, the
+note dates (created, due, on) and the tags. For a folder it shows the path,
+the root, the section, how many notes and folders it holds, their total
+size and the modified time. Nothing is read on a redraw: one `stat` tells
+whether the row changed, a file is read for its counts only up to 1 MiB,
+and a folder with more than 2000 notes is not sized.
+
+**Editor pane.** `e` on a file edits it inside the tree with vim keys. The
+body becomes three panes: the tree (1), the editor (2) and the preview (3),
+which shows the buffer live and follows the cursor's line. The editor opens
+in normal mode; the footer leads with a mode badge (NORMAL, INSERT, VISUAL,
+V-LINE, COMMAND, SEARCH) and the keys of that mode. The gutter shows each
+line's distance from the cursor line, long lines wrap at word breaks, and
+the title shows `modified` while there are unsaved changes.
+
+| Keys | What they do |
+|---|---|
+| `h j k l`, arrows, `w b e` (`W B E`), `0 ^ $`, `gg G`, `{ }`, Ctrl-d / Ctrl-u / Ctrl-f / Ctrl-b | move; a count repeats (`3w`, `12G`) |
+| `i a I A o O`, `s S` | insert mode; Esc or Ctrl-c returns to normal |
+| `x X r J ~ D C Y` | the usual single-key edits |
+| `d c y > <` | operators: with a motion (`dw`, `c$`, `y}`), doubled for lines (`dd`, `3yy`, `>>`), or on `iw aw i" a" i' a'` |
+| `p P` | put the last yank or delete after / before the cursor |
+| `u`, Ctrl-r | undo, redo; one insert session is one step |
+| `v V` | select characters / lines, then `y d c > < J p`; `o` jumps to the other end |
+| `/ ? n N` | search (plain text, case-insensitive until the pattern has an uppercase letter); Esc or `:noh` clears the highlight |
+| `:w`, `:q`, `:wq` / `:x` / `ZZ`, `:q!` / `ZQ`, `:12` | save, close, save and close, close without saving, go to a line |
+| Ctrl-s | save, in any mode |
+| `q` | close the pane; asks when there are unsaved changes |
+| Ctrl-w `h` / `l` / `w`, Tab, Shift-Tab | move focus between the three panes |
+| Ctrl-w `<` / `>` / `=` | move the editor's right border; reset the split |
+| Ctrl-w `v` | switch between vim keys and plain typing |
+
+Vim keys can be turned off: Ctrl-w `v`, or a click on the `vim` / `plain`
+label at the right end of the editor's top border. With plain typing, keys
+type and the arrows, Home, End, PgUp and PgDn move. Ctrl-s saves, Ctrl-z
+(or Ctrl-u) undoes and Ctrl-y (or Ctrl-r) redoes, a word or a run of
+deletes at a time. Esc closes the pane and asks first when there are unsaved
+changes. Tab types, so the pane keys all go through Ctrl-w. The choice
+lasts for the session and applies to every file opened after it; switching
+keeps the text, the cursor and the undo history.
+
+Unsaved changes are never dropped silently. `:q` refuses while there are
+any. `q`, Ctrl-c (which quits the browser), and `e` on another file ask
+first: `s` saves, `d` discards, Esc keeps editing. A yank also goes to the
+system clipboard. There is no `.` repeat, no macros and no named registers;
+`o` in the tree still opens the file in your editor command.
+
+The panes start at 1/5, 2/5, 2/5. With the tree or the preview focused,
+`1` `2` `3` focus a pane, Tab and Shift-Tab cycle, Esc returns to the
+editor, `<` and `>` move the focused pane's border (the tree's right border,
+or the border between editor and preview) and `=` resets the split. Both
+borders have a grip you can drag. A border stops where a pane would fall
+under its minimum width. Under 66 columns the preview is dropped, and under
+45 the editor takes the whole body. The split lasts for the session.
+
+With the tree focused, `j`/`k`, `h`/`l`, `i` and the mouse wheel still work,
+and `e` or Enter on another file edits that one instead. Keys that create,
+rename, move or delete wait until the editor is closed. Clicking a pane
+focuses it, a click in the editor places the cursor, and the wheel scrolls
+the pane under the pointer. A file that is not UTF-8 text is refused.
+
 **notez add** writes a public note to the repo's `notez/` (`-p` for a
 private one under `~/notez/personal/<project>/`). **notez quick** (or
 `notez add quick ...`) writes a private quick note to `00_quick-notes/`.
