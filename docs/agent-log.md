@@ -2120,7 +2120,12 @@ report: "91: A" (the NZ-91 model form, on #120); "87 is good. animation is
 another ticket i guess?"; "86 is good"; "great. carry on"; "great, 88 is
 good. is it green from a reason?"; "ok. now its good as it is. any other
 tickets to do today or should we stop here?"; "you can merge 88. then do
-ticket 89".
+ticket 89"; "can we fix these?" (the two remember-at-end sentences, now
+written); "its good, ..." (NZ-89, on #118); "all is merged? you can
+install": the lead ran `./install.sh` once on that word (notez 0.2.2 at
+`9e85efc` in `~/.local/bin`), which grants nothing standing, installing
+stays his; "and lets stop for today when this is clean and green": the
+lead released the baton.
 
 ### 2026-12-08: owner session outside Relay (todoz board and preview)
 

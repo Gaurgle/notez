@@ -7,10 +7,10 @@ dated words and the pre-0.8.0 baton (archived 2026-10-30).
 
 ## Current lead
 
-Lead `e74bbb17` (Claude `nz-coordinator`, Fable 5.2) took over 2026-12-09
-18:41 on his "lets get started?"; lead `c26dc5ef` released 2026-11-08, no
-workers were running. `main` = `7f0ce13` (NZ-86 to NZ-89 merged, log), CI
-green. No ticket worktrees, no agent running.
+None. Lead `e74bbb17` (Claude `nz-coordinator`, Fable 5.2) RELEASED the
+baton 2026-12-09 on his "lets stop for today when this is clean and green".
+No workers or reviewers running. `main` = `origin/main`, code at `7f0ce13`
+(NZ-86 to NZ-89 merged, CI green, log). No ticket worktrees.
 
 ## Standing authority
 
@@ -30,8 +30,8 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## In flight
 
-- Nothing running. Asked him, no answer yet: one question, not two, when
-  `q` meets unsaved editor changes (his words on #118); not filed.
+- Asked, no answer yet: one question, not two, when `q` meets unsaved
+  editor changes (his words on #118). Needs his yes before a ticket.
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
