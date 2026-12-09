@@ -760,7 +760,7 @@ pub(super) const TREE_KEYS: &[KeyHint] = &[
     key(PANE_CYCLE_KEY, "pane", "focus the other pane (in a prompt, tab cycles the scope instead)", theme::LAVENDER, Group::View, BROWSE, Slot::Priority(14), None),
     key("</>", "split", "narrow / widen the list by 5 points (both panes keep a usable width)", theme::LAVENDER, Group::View, BROWSE, Slot::Priority(15), None),
     key("=", "reset", "reset the split to 50/50", theme::LAVENDER, Group::View, BROWSE, Slot::Priority(16), None),
-    key("q", "quit", "quit (also :q)", theme::PEACH, Group::View, BROWSE, Slot::Quit, None),
+    key("q", "quit", "quit: asks quit? y/n first (:q quits at once)", theme::PEACH, Group::View, BROWSE, Slot::Quit, None),
 ];
 
 /// The footer mode for the tree's input state, most specific first.
@@ -2856,5 +2856,17 @@ mod tests {
         }
         let slash = TREE_KEYS.iter().find(|k| k.key == "/").unwrap();
         assert!(slash.help.contains("fuzzy"), "{}", slash.help);
+    }
+
+    /// The quit dialog names its own keys: the footer under it lists none,
+    /// and the `q` help row never names the second `q` that also quits.
+    #[test]
+    fn the_quit_dialog_footer_lists_no_key_and_the_q_row_hides_qq() {
+        assert!(shown_keys(Mode::ConfirmQuit, &[], 200).is_empty());
+        let q = TREE_KEYS.iter().find(|k| k.key == "q").expect("a q row");
+        assert!(q.help.contains("quit? y/n"), "{}", q.help);
+        for hint in TREE_KEYS {
+            assert!(!hint.help.contains("qq") && !hint.desc.contains("qq"), "{}", hint.help);
+        }
     }
 }

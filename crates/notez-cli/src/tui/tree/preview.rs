@@ -1178,6 +1178,7 @@ mod tests {
             Mode::VimCommand,
             Mode::Move,
             Mode::ConfirmMove,
+            Mode::ConfirmQuit,
         ] {
             assert!(
                 !TREE_KEYS
