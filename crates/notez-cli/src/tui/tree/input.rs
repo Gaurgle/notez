@@ -1288,8 +1288,8 @@ pub(super) fn event_loop(
                     let NewNotePrompt { target, buffer, .. } =
                         new_note.take().expect("the prompt is open");
                     let words = buffer.split_whitespace().map(String::from).collect();
-                    let dated = is_quick_notes_dir(&target.dir, config);
-                    let created = match add::create_in_dir(words, &target.dir, target.scope, dated)
+                    let prefix = new_note_prefix(&target, sections, config);
+                    let created = match add::create_in_dir(words, &target.dir, target.scope, prefix)
                     {
                         Ok(created) => created,
                         Err(e) => {

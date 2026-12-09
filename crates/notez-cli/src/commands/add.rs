@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use chrono::{Datelike, Days, Months, NaiveDate};
 
+use super::agenda;
 use crate::cli;
 use notez_core::config::Config;
 use notez_core::core::dates::NoteDate;
@@ -154,10 +155,11 @@ pub fn run_with_dates(
     scope: Scope,
     config: &Config,
 ) -> Result<Created> {
+    let today = dates.today;
     let dates = dates.parse()?;
     let pick = |names: &[String]| fzf_pick(names, config);
     let target = Target { in_arg, in_local, is_quick, scope };
-    create_at_target(title_words, target, &dates, config, &pick)
+    create_at_target(title_words, target, &dates, today, config, &pick)
 }
 
 /// [`run`] with the directory picker passed in: it gets the nested folder
@@ -172,7 +174,8 @@ fn run_with_picker(
     pick: &dyn Fn(&[String]) -> Result<String>,
 ) -> Result<Created> {
     let target = Target { in_arg, in_local, is_quick, scope };
-    create_at_target(title_words, target, &NewDates::default(), config, pick)
+    let today = chrono::Local::now().date_naive();
+    create_at_target(title_words, target, &NewDates::default(), today, config, pick)
 }
 
 /// Where `add` puts a note: its `--in` target, quick-ness and scope.
@@ -187,49 +190,81 @@ fn create_at_target(
     title_words: Vec<String>,
     target: Target,
     dates: &NewDates,
+    today: NaiveDate,
     config: &Config,
     pick: &dyn Fn(&[String]) -> Result<String>,
 ) -> Result<Created> {
     let Target { in_arg, in_local, is_quick, scope } = target;
-    let dir = match &in_arg {
-        None if is_quick => resolve::quick_notes(quick_scope(scope), config)?,
-        None => resolve::root(scope, config)?,
+    let (dir, prefix) = match &in_arg {
+        None if is_quick => (resolve::quick_notes(quick_scope(scope), config)?, DatePrefix::Quick),
+        None => (resolve::root(scope, config)?, DatePrefix::None),
         Some(_) if is_quick => bail!("quick notes always go to quick-notes; drop --in"),
         Some(target) => {
             let root = in_root(in_local, scope, config)?;
-            if target.is_empty() {
+            let dir = if target.is_empty() {
                 pick_directory(&root, pick)?
             } else {
                 resolve_target_dir(&root, target)?
-            }
+            };
+            let in_store = dir.strip_prefix(&root).unwrap_or(&dir);
+            let prefix = if agenda::is_daily_log(in_store, &config.paths.daily_logs_dir) {
+                DatePrefix::Log
+            } else {
+                DatePrefix::None
+            };
+            (dir, prefix)
         }
     };
-    create_dated_in_dir(title_words, &dir, scope, is_quick, dates)
+    create_dated_in_dir(title_words, &dir, scope, prefix, dates, today)
+}
+
+/// The date prefix of a new note's file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatePrefix {
+    /// No prefix: `<title>.md`.
+    None,
+    /// A quick note: the name [`Note::filename`] gives a dated note.
+    Quick,
+    /// A note in a daily-logs folder: `<today>-<title>.md`, unless the
+    /// title already starts with a `YYYY-MM-DD-` date.
+    Log,
 }
 
 /// Create a note in an explicit directory: the creation path shared by
 /// `notez add` and the tree browser's new-note prompt. The first title word
 /// group is the title ("untitled" when empty), the rest an optional body, as
 /// for `add`. The file is named after the title, with a `YYYY-MM-DD-` prefix
-/// only when `dated` (quick notes). Creates `dir` if missing, gitignores the
-/// scratch store for [`Scope::Local`], and never overwrites an existing file
-/// (`-2`, `-3`, ...).
+/// as `prefix` says (quick notes, daily logs). Creates `dir` if missing,
+/// gitignores the scratch store for [`Scope::Local`], and never overwrites
+/// an existing file (`-2`, `-3`, ...).
 pub fn create_in_dir(
     title_words: Vec<String>,
     dir: &Path,
     scope: Scope,
-    dated: bool,
+    prefix: DatePrefix,
 ) -> Result<Created> {
-    create_dated_in_dir(title_words, dir, scope, dated, &NewDates::default())
+    create_in_dir_on(title_words, dir, scope, prefix, chrono::Local::now().date_naive())
 }
 
-/// [`create_in_dir`] with `dates` written into the note's frontmatter.
+/// [`create_in_dir`] with `today` as the date a daily log is prefixed with.
+pub(crate) fn create_in_dir_on(
+    title_words: Vec<String>,
+    dir: &Path,
+    scope: Scope,
+    prefix: DatePrefix,
+    today: NaiveDate,
+) -> Result<Created> {
+    create_dated_in_dir(title_words, dir, scope, prefix, &NewDates::default(), today)
+}
+
+/// [`create_in_dir_on`] with `dates` written into the note's frontmatter.
 fn create_dated_in_dir(
     title_words: Vec<String>,
     dir: &Path,
     scope: Scope,
-    dated: bool,
+    prefix: DatePrefix,
     dates: &NewDates,
+    today: NaiveDate,
 ) -> Result<Created> {
     let (title, body) = cli::split_title_body(title_words);
     let title = title.unwrap_or_else(|| "untitled".to_string());
@@ -249,9 +284,32 @@ fn create_dated_in_dir(
     if let Some(event) = dates.event {
         contents = frontmatter::set(&contents, "event", &event.to_string());
     }
-    let path = create_new_note_file(dir, &note.filename(dated), &contents)?;
+    let path = create_new_note_file(dir, &note_file_name(&note, prefix, today), &contents)?;
 
     Ok(Created { path, had_body })
+}
+
+/// The natural file name of `note` under `prefix`, `today` dating a log.
+fn note_file_name(note: &Note, prefix: DatePrefix, today: NaiveDate) -> String {
+    match prefix {
+        DatePrefix::None => note.filename(false),
+        DatePrefix::Quick => note.filename(true),
+        DatePrefix::Log => {
+            let plain = note.filename(false);
+            if starts_with_date(&plain) {
+                plain
+            } else {
+                format!("{}-{plain}", today.format("%Y-%m-%d"))
+            }
+        }
+    }
+}
+
+/// Whether `name` starts with a `YYYY-MM-DD-` date followed by more text.
+fn starts_with_date(name: &str) -> bool {
+    name.len() > 11
+        && name.as_bytes()[10] == b'-'
+        && name.get(..10).is_some_and(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
 }
 
 /// Upper bound on same-name notes in one directory before giving up.
@@ -670,12 +728,52 @@ mod tests {
     fn note_created_in_a_directory_is_dated_only_when_asked() {
         let root = tempdir().unwrap();
 
-        let plain = create_in_dir(words("ideas"), root.path(), Scope::Global, false).unwrap();
-        let dated = create_in_dir(words("ideas"), root.path(), Scope::Global, true).unwrap();
+        let plain =
+            create_in_dir(words("ideas"), root.path(), Scope::Global, DatePrefix::None).unwrap();
+        let dated =
+            create_in_dir(words("ideas"), root.path(), Scope::Global, DatePrefix::Quick).unwrap();
 
         assert_eq!(file_name(&plain.path), "ideas.md");
         let today = chrono::Local::now().format("%Y-%m-%d");
         assert_eq!(file_name(&dated.path), format!("{today}-ideas.md"));
+    }
+
+    /// NZ-86: `notez add --in 01_daily-logs` dates the note with `today`,
+    /// keeps a title that already starts with a date, and leaves a sibling
+    /// folder undated.
+    #[test]
+    fn add_into_a_daily_logs_folder_prefixes_todays_date() {
+        let root = tempdir().unwrap();
+        let config = config_in(root.path());
+        std::fs::create_dir_all(root.path().join("01_daily-logs")).unwrap();
+        std::fs::create_dir_all(root.path().join("ideas")).unwrap();
+        let on_nov_8 = DateArgs { due: None, on: None, today: day("2026-11-08") };
+        let add_in = |dir: &str, title: &str| {
+            let created = run_with_dates(
+                words(title),
+                Some(dir.to_string()),
+                false,
+                false,
+                &on_nov_8,
+                Scope::Global,
+                &config,
+            )
+            .unwrap();
+            assert_eq!(created.path.parent().unwrap(), root.path().join(dir));
+            file_name(&created.path)
+        };
+
+        assert_eq!(add_in("01_daily-logs", "standup"), "2026-11-08-standup.md");
+        assert_eq!(add_in("01_daily-logs", "2026-11-08-retro"), "2026-11-08-retro.md");
+        assert_eq!(add_in("ideas", "standup"), "standup.md");
+    }
+
+    #[test]
+    fn starts_with_date_needs_a_real_date_a_dash_and_more() {
+        assert!(starts_with_date("2026-11-08-standup.md"));
+        assert!(!starts_with_date("2026-11-08.md"));
+        assert!(!starts_with_date("2026-13-08-standup.md"));
+        assert!(!starts_with_date("standup-2026-11-08.md"));
     }
 
     #[test]
@@ -1129,7 +1227,7 @@ mod tests {
             let created = dir
                 .as_ref()
                 .map_err(|e| anyhow::anyhow!("{e}"))
-                .and_then(|d| create_in_dir(words("call the bank"), d, scope, false));
+                .and_then(|d| create_in_dir(words("call the bank"), d, scope, DatePrefix::None));
             results.push((scope, added, dir, created));
         }
         std::env::set_current_dir(saved).unwrap();
@@ -1155,7 +1253,7 @@ mod tests {
         let root = tempdir().unwrap();
         let dir = root.path().join("ideas").join("new");
 
-        let created = create_in_dir(vec![], &dir, Scope::Personal, false).unwrap();
+        let created = create_in_dir(vec![], &dir, Scope::Personal, DatePrefix::None).unwrap();
 
         assert_eq!(created.path.parent().unwrap(), dir);
         assert!(!created.had_body);
