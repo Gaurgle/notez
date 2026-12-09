@@ -5,6 +5,7 @@ use crate::tui::notice::Notice;
 use crate::tui::edit_panes::Border;
 use crate::tui::prompt::Prompt;
 use crate::tui::sync::VaultSync;
+use crate::tui::sync_wave::SyncWave;
 #[cfg(test)]
 use crate::tui::yank::{Sweep, YANK_FLASH, YANK_FRAME};
 use crate::tui::yank::{ends_yank_flash, paint_sweep, show_yank, YankFlash};
@@ -88,6 +89,7 @@ pub(super) fn event_loop(
     // `y` was pressed: the next key finishes the copy chord (see `yank`).
     let mut yank_pending = false;
     let mut yank_flash = YankFlash::default();
+    let mut sync_wave = SyncWave::default();
     let mut preview_scroll: u16 = 0;
     // Set on every draw: the last scroll offset that still fills the preview
     // pane, and the pane's inner height, for the scroll keys.
@@ -395,6 +397,7 @@ pub(super) fn event_loop(
                         paint_sweep(frame.buffer_mut(), list_rows, &state, rows, sweep);
                     }
                 }
+                sync_wave.paint(frame.buffer_mut(), list_rows, drawn_at);
 
                 // The inspector describes the edited file, else the cursor's row.
                 if let Some(area) = inspector_area {
@@ -767,6 +770,7 @@ pub(super) fn event_loop(
             let now = Instant::now();
             let wait = status_message.wait(vault_sync.poll_interval(PROBE_INTERVAL), now);
             let wait = yank_flash.wait(wait, now);
+            let wait = sync_wave.wait(wait, now);
             if event::poll(wait).context("failed to poll for events")? {
                 break Some(event::read().context("failed to read event")?);
             }
@@ -776,7 +780,7 @@ pub(super) fn event_loop(
             }
             let now = Instant::now();
             // Both, not `||`: a message ending during the flash still goes.
-            let flash_frame = yank_flash.tick(now);
+            let flash_frame = yank_flash.tick(now) | sync_wave.tick(now);
             if status_message.expire(now) | flash_frame {
                 expired = true;
                 break None;
@@ -797,6 +801,7 @@ pub(super) fn event_loop(
         };
         if let Some(done) = finished {
             status_message.finished(&done, Instant::now());
+            sync_wave.start(&done, Instant::now());
             dirty.mark_stale();
             sync_reload |= done.moved;
             continue;
