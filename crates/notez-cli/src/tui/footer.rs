@@ -43,6 +43,9 @@ pub enum Mode {
     Move,
     /// Answering the visibility question of a move across scopes.
     ConfirmMove,
+    /// Answering the quit question that `q` opens. No key lists it: the
+    /// dialog names its own keys.
+    ConfirmQuit,
 }
 
 /// An on/off state that a key's action reflects.

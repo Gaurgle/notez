@@ -390,7 +390,13 @@ new note or a new todo, a delete confirmation, `:` command) and lights the ones 
 while a section is focused. In tag, text-entry and `:` command modes the
 tag legend, prompt or command comes first and the keys follow in the space
 left; the rename, due and edit popups leave the footer to the keys alone. On the `:` command line, `Esc` (or Backspace past the `:`) only closes
-it; `:q`, `:wq`, `:qa` or `:q!` then Enter quits. While browsing the tree,
+it; `:q`, `:wq`, `:qa` or `:q!` then Enter quits at once. `q` asks first:
+a small `quit? y/n` box opens over the list, `y` quits, `n` or `Esc` closes
+it, and every other key does nothing while it shows. While a sync runs the
+box adds `a sync is running; quitting waits for it`; the quit then waits
+for that sync, as before. Ctrl-c quits without asking. With the editor pane
+open and the tree or the preview focused, `q` asks the same, then the
+editor's unsaved-changes question if there are any. While browsing the tree,
 `Esc` clears the marks if there are any (and does nothing else), otherwise
 clears the filter, otherwise does nothing: `Esc` never quits (use `q` or
 `:q`). In the tree, `J`/`K` (or Shift+Down/Up) scroll the preview pane a line and PgDn/PgUp a page; plain

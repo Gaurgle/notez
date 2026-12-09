@@ -30,6 +30,7 @@ pub mod todo_card;
 pub mod todo_rows;
 pub mod tree;
 pub mod vim_edit;
+mod quit;
 mod sync_wave;
 mod yank;
 

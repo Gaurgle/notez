@@ -31,6 +31,7 @@ use super::line_edit::{self, Edit};
 use super::panes::{self, Pane, Panes, Press};
 use super::notice::Notice;
 use super::prompt::{Confirm, Prompt};
+use super::quit::{QuitDialog, QuitKey};
 use super::sync::VaultSync;
 use super::sync_wave::SyncWave;
 use super::preview_motion::{self, Band, PreviewMotion};
@@ -115,12 +116,13 @@ const TODO_KEYS: &[KeyHint] = &[
     key("enter", "run", ":command: run it", theme::GREEN, Group::View, COMMAND, Slot::Priority(1), None),
     key("esc", "cancel", ":command: close the command line, nothing else", theme::PEACH, Group::View, COMMAND, Slot::Priority(2), None),
     key("bksp", "delete", ":command: delete the last char; deleting the : closes it", theme::TEXT, Group::View, COMMAND, Slot::Priority(3), None),
-    key("q", "quit", "quit (also :q)", theme::PEACH, Group::View, BOARD, Slot::Quit, None),
+    key("q", "quit", "quit: asks quit? y/n first (:q quits at once)", theme::PEACH, Group::View, BOARD, Slot::Quit, None),
 ];
 
 /// The board's input flags, read each frame to pick the footer mode.
 #[derive(Debug, Default, Clone, Copy)]
 struct InputFlags {
+    confirm_quit: bool,
     confirm_delete: bool,
     flag_mode: bool,
     search_mode: bool,
@@ -136,7 +138,9 @@ impl InputFlags {
     /// The footer mode, most specific first, in the order `event_loop`
     /// checks the flags when handling a key.
     fn footer_mode(&self) -> Mode {
-        if self.confirm_delete {
+        if self.confirm_quit {
+            Mode::ConfirmQuit
+        } else if self.confirm_delete {
             Mode::ConfirmDelete
         } else if self.flag_mode {
             Mode::Tag
@@ -1344,6 +1348,7 @@ fn held_message(paths: &[PathBuf]) -> String {
 /// drag is open. Focus is a view, not an input mode, so it does not block.
 fn probe_allowed(flags: &InputFlags, help_open: bool, dragging: bool) -> bool {
     let InputFlags {
+        confirm_quit,
         confirm_delete,
         flag_mode,
         search_mode,
@@ -1354,7 +1359,8 @@ fn probe_allowed(flags: &InputFlags, help_open: bool, dragging: bool) -> bool {
         vim_active,
         focus_active: _,
     } = *flags;
-    !(confirm_delete
+    !(confirm_quit
+        || confirm_delete
         || flag_mode
         || search_mode
         || edit_mode
@@ -1750,6 +1756,7 @@ fn event_loop(
     let mut search_buffer = String::new();
     let mut cursor_pos: usize = 0;
     let mut confirm_delete = false;
+    let mut quit_dialog = QuitDialog::default();
     let mut focus_active = false;
     let mut pre_focus_collapsed: Vec<(usize, bool)> = Vec::new();
     let mut help = HelpState::default();
@@ -1831,11 +1838,13 @@ fn event_loop(
             vault_dirty.get()
         };
         let sync_state = vault_sync.state();
+        let sync_running = vault_sync.running();
 
         terminal
             .draw(|frame| {
                 // Picks the footer hints and the focused pane's border.
                 let mode = InputFlags {
+                    confirm_quit: quit_dialog.is_open(),
                     confirm_delete,
                     flag_mode,
                     search_mode,
@@ -2220,7 +2229,7 @@ fn event_loop(
                 let hint_line = |lead: Vec<Span<'static>>| {
                     footer::status_line(&keys, lead, true, mode, &toggles, Vec::new(), width)
                 };
-                let status = if confirm_delete {
+                let status = if confirm_delete || quit_dialog.is_open() {
                     hint_line(Vec::new())
                 } else if flag_mode {
                     let vis = compute_visible(&items, &search_buffer);
@@ -2310,6 +2319,7 @@ fn event_loop(
                         delete_popup(task, &hint).render(frame, list_rect);
                     }
                 }
+                quit_dialog.render(frame, list_rect, sync_running);
                 if help.open {
                     help::render(frame, full, TODO_KEYS, &mut help);
                 }
@@ -2320,6 +2330,7 @@ fn event_loop(
         // unless a prompt, mode, the help overlay or a drag is open; only a
         // change ends the wait without an event, to reload and redraw.
         let flags = InputFlags {
+            confirm_quit: quit_dialog.is_open(),
             confirm_delete,
             flag_mode,
             search_mode,
@@ -2427,6 +2438,10 @@ fn event_loop(
         // the cursor moved to; pointer motion, resize and focus do not.
         if ends_yank_flash(&ev) {
             yank_flash.clear();
+        }
+
+        if quit_dialog.is_open() && matches!(ev, Event::Mouse(_)) {
+            continue;
         }
 
         // Mouse: scroll, dot clicks, click-to-collapse, drag-to-reorder.
@@ -2587,6 +2602,19 @@ fn event_loop(
 
         let Event::Key(key) = ev else { continue };
         if key.kind != KeyEventKind::Press {
+            continue;
+        }
+
+        if quit_dialog.is_open() {
+            if quit_dialog.press(key) == QuitKey::Quit {
+                if let Some(hold) =
+                    quit_after_sync(terminal, vault_sync, &mut sync_pulled, &mut probe, &dirty, &mut held)?
+                {
+                    status_message.set(Some(hold));
+                    continue;
+                }
+                break;
+            }
             continue;
         }
 
@@ -2953,13 +2981,7 @@ fn event_loop(
                 }
             }
             KeyCode::Char('q') => {
-                if let Some(hold) =
-                    quit_after_sync(terminal, vault_sync, &mut sync_pulled, &mut probe, &dirty, &mut held)?
-                {
-                    status_message.set(Some(hold));
-                    continue;
-                }
-                break;
+                quit_dialog.press(key);
             }
             KeyCode::Esc => browse_escape(&mut search_buffer),
 
@@ -3833,6 +3855,7 @@ mod tests {
         assert_eq!(InputFlags { search_mode: true, ..focus }.footer_mode(), Mode::Filter);
         assert_eq!(InputFlags { flag_mode: true, search_mode: true, ..focus }.footer_mode(), Mode::Tag);
         let all = InputFlags {
+            confirm_quit: false,
             confirm_delete: true,
             flag_mode: true,
             search_mode: true,
@@ -3844,6 +3867,20 @@ mod tests {
             focus_active: true,
         };
         assert_eq!(all.footer_mode(), Mode::ConfirmDelete);
+        assert_eq!(InputFlags { confirm_quit: true, ..all }.footer_mode(), Mode::ConfirmQuit);
+    }
+
+    /// The quit dialog names its own keys: the footer under it lists none,
+    /// and the `q` help row never names the second `q` that also quits.
+    #[test]
+    fn the_quit_dialog_footer_lists_no_key_and_the_q_row_hides_qq() {
+        assert!(footer_keys(Mode::ConfirmQuit, &[], 200).is_empty());
+        assert!(!quit_shown(Mode::ConfirmQuit));
+        let q = TODO_KEYS.iter().find(|k| k.key == "q").expect("a q row");
+        assert!(q.help.contains("quit? y/n"), "{}", q.help);
+        for hint in TODO_KEYS {
+            assert!(!hint.help.contains("qq") && !hint.desc.contains("qq"), "{}", hint.help);
+        }
     }
 
     #[test]
@@ -4565,6 +4602,7 @@ mod tests {
             "focus is a view, not an input mode"
         );
         let open = [
+            InputFlags { confirm_quit: true, ..none },
             InputFlags { confirm_delete: true, ..none },
             InputFlags { flag_mode: true, ..none },
             InputFlags { search_mode: true, ..none },

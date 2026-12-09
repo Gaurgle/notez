@@ -4,6 +4,7 @@ use super::*;
 use crate::tui::notice::Notice;
 use crate::tui::edit_panes::Border;
 use crate::tui::prompt::Prompt;
+use crate::tui::quit::{QuitDialog, QuitKey};
 use crate::tui::sync::VaultSync;
 use crate::tui::sync_wave::SyncWave;
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub(super) fn event_loop(
 ) -> Result<bool> {
     let mut new_note: Option<NewNotePrompt> = None;
     let mut confirm_delete: Option<DeletePrompt> = None;
+    let mut quit_dialog = QuitDialog::default();
     let mut confirm_bulk_delete: Option<Vec<BulkItem>> = None;
     let mut marks: HashSet<PathBuf> = HashSet::new();
     let mut move_prompt: Option<MovePrompt> = None;
@@ -189,6 +191,7 @@ pub(super) fn event_loop(
             dirty.get()
         };
         let sync_state = vault_sync.state();
+        let sync_running = vault_sync.running();
         let note_count = notes_in_scope(nodes);
         let no_rows = no_rows_text(nodes, &visible, &search_buffer, forest.scope);
 
@@ -607,6 +610,9 @@ pub(super) fn event_loop(
                     panes.focus,
                 );
                 let status = match slot {
+                    _ if quit_dialog.is_open() => {
+                        lead_with_hints(Vec::new(), Mode::ConfirmQuit, &toggles, width)
+                    }
                     _ if editor
                         .as_ref()
                         .is_some_and(|ed| ed.confirming() || status_message.is_none()) =>
@@ -724,6 +730,7 @@ pub(super) fn event_loop(
                     )
                     .render(frame, list_area);
                 }
+                quit_dialog.render(frame, list_area, sync_running);
                 if help.open {
                     help::render(frame, full, TREE_KEYS, &mut help);
                 }
@@ -835,6 +842,10 @@ pub(super) fn event_loop(
         // the cursor moved to; pointer motion, resize and focus do not.
         if ends_yank_flash(&ev) {
             yank_flash.clear();
+        }
+
+        if quit_dialog.is_open() && matches!(ev, Event::Mouse(_)) {
+            continue;
         }
 
         if let Event::Mouse(mouse) = ev {
@@ -970,6 +981,13 @@ pub(super) fn event_loop(
             continue;
         }
 
+        if quit_dialog.is_open() && editor.is_none() {
+            if quit_dialog.press(key) == QuitKey::Quit {
+                break;
+            }
+            continue;
+        }
+
         // While the editor is open it takes every key when it has focus or
         // its leave prompt shows. With the tree or the preview focused,
         // `outside_key` lets only navigation through to the handling below,
@@ -978,7 +996,12 @@ pub(super) fn event_loop(
             let ctrl_c = key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL);
             let selected_file = nodes.get(real_idx).filter(|n| !n.is_dir).map(|n| n.path.clone());
             let in_editor = edit_panes.focus == EditPane::Editor && !help.open;
-            let outcome = if ed.confirming() || in_editor {
+            let outcome = if quit_dialog.is_open() {
+                match quit_dialog.press(key) {
+                    QuitKey::Quit => Some(ed.request_leave(Leave::Quit)),
+                    _ => Some(EditorOutcome::default()),
+                }
+            } else if ed.confirming() || in_editor {
                 Some(ed.handle_key(key, &mut crate::tui::clipboard::copy))
             } else if help.open && !ctrl_c {
                 None
@@ -987,6 +1010,11 @@ pub(super) fn event_loop(
                 match outside_key(key, &mut edit_panes, body_area.width, page) {
                     OutsideKey::Pass => None,
                     OutsideKey::Done => Some(EditorOutcome::default()),
+                    // `q` asks first; Ctrl-c leaves at once, as before.
+                    OutsideKey::Quit if !ctrl_c => {
+                        quit_dialog.press(key);
+                        Some(EditorOutcome::default())
+                    }
                     OutsideKey::Quit => Some(ed.request_leave(Leave::Quit)),
                     OutsideKey::ScrollPreview(delta) => {
                         preview_scroll = scrolled(preview_scroll, delta, preview_max);
@@ -1482,7 +1510,9 @@ pub(super) fn event_loop(
         }
 
         match key.code {
-            KeyCode::Char('q') => break,
+            KeyCode::Char('q') => {
+                quit_dialog.press(key);
+            }
             KeyCode::Char('i') => inspector.shown = !inspector.shown,
             // Enter on a file opens the editor pane, as `e` does; on a
             // folder it falls through to the arm below, which toggles it.
