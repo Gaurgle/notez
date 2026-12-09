@@ -804,6 +804,8 @@ impl VimEdit {
                 }
                 return Action::None;
             }
+            // Enter toggles the pane: it opens a file from the tree and closes it here.
+            KeyCode::Enter if !visual && p.is_empty() => return Action::Leave,
             KeyCode::Tab if !visual && p.is_empty() => return Action::Focus(FocusMove::Next),
             KeyCode::BackTab if !visual && p.is_empty() => return Action::Focus(FocusMove::Prev),
             KeyCode::Char(d @ '0'..='9') if d != '0' || p.count.is_some() => {

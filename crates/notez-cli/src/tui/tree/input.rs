@@ -1490,7 +1490,12 @@ pub(super) fn event_loop(
         match key.code {
             KeyCode::Char('q') => break,
             KeyCode::Char('i') => inspector.shown = !inspector.shown,
-            KeyCode::Char('e') => {
+            // Enter on a file opens the editor pane, as `e` does; on a
+            // folder it falls through to the arm below, which toggles it.
+            KeyCode::Char('e') | KeyCode::Enter
+                if key.code == KeyCode::Char('e')
+                    || nodes.get(real_idx).is_some_and(|n| !n.is_dir) =>
+            {
                 if let Some(node) = nodes.get(real_idx).filter(|n| !n.is_dir) {
                     match Editor::open_with(&node.path, editor_keys) {
                         Ok(opened) => {

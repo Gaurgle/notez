@@ -469,7 +469,7 @@ size and the modified time. Nothing is read on a redraw: one `stat` tells
 whether the row changed, a file is read for its counts only up to 1 MiB,
 and a folder with more than 2000 notes is not sized.
 
-**Editor pane.** `e` on a file edits it inside the tree with vim keys. The
+**Editor pane.** `e` or Enter on a file edits it inside the tree with vim keys. The
 body becomes three panes: the tree (1), the editor (2) and the preview (3),
 which shows the buffer live and follows the cursor's line. The editor opens
 in normal mode; the footer leads with a mode badge (NORMAL, INSERT, VISUAL,
@@ -489,7 +489,7 @@ the title shows `modified` while there are unsaved changes.
 | `/ ? n N` | search (plain text, case-insensitive until the pattern has an uppercase letter); Esc or `:noh` clears the highlight |
 | `:w`, `:q`, `:wq` / `:x` / `ZZ`, `:q!` / `ZQ`, `:12` | save, close, save and close, close without saving, go to a line |
 | Ctrl-s | save, in any mode |
-| `q` | close the pane; asks when there are unsaved changes |
+| `q`, Enter | close the pane; asks when there are unsaved changes. Enter in the tree opens the pane, so it toggles |
 | Ctrl-w `h` / `l` / `w`, Tab, Shift-Tab | move focus between the three panes |
 | Ctrl-w `<` / `>` / `=` | move the editor's right border; reset the split |
 | Ctrl-w `v` | switch between vim keys and plain typing |
@@ -504,7 +504,7 @@ lasts for the session and applies to every file opened after it; switching
 keeps the text, the cursor and the undo history.
 
 Unsaved changes are never dropped silently. `:q` refuses while there are
-any. `q`, Ctrl-c (which quits the browser), and `e` on another file ask
+any. `q`, Enter, Ctrl-c (which quits the browser), and `e` on another file ask
 first: `s` saves, `d` discards, Esc keeps editing. A yank also goes to the
 system clipboard. There is no `.` repeat, no macros and no named registers;
 `o` in the tree still opens the file in your editor command.
