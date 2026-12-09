@@ -362,6 +362,32 @@ stood in the handoff, then its In flight entries in the order they were
 written. In flight entries that cover several tickets at once are under
 "Wave and day notes" below.
 
+### NZ-89 (#118): q asks quit? y/n, qq quits at once
+
+Filed by the owner session 2026-12-09; run by lead `e74bbb17` on his "you
+can merge 88. then do ticket 89". Branch `feat/nz-89-quit-dialog`, base
+`242725a`. Architect check: fits with note; lead ruling that `q` with the
+editor open and the tree or preview focused also asks first. New
+`tui/quit.rs` holds the state and the key rule; drawing through
+`prompt::Confirm`. Worker opus medium, reviewer opus medium accepted diff
+`37d715fe7dcb` first. Commit `e7c487a`, branch CI 48380073856 green,
+combined check on `92e6366` 1036/5/204 green, gate holds. His look: "its
+good, i dont know about the unsaved change, cant we just make the usual
+'unsaved changes, are you sure...?'" (the two questions in a row with
+unsaved editor changes; a follow-up the lead proposed, not yet filed).
+Merged `7f0ce13`, main CI 48381715599 green. Follow-ups on #118: the
+tree's `can_probe` ignores the dialog; an inert key clears the footer
+message in the editor-open dialog; README lines 512 to 514. Remember at
+the end: nothing to keep (the scope came from a caller search this time
+and held).
+
+Observed, out of scope:
+- `crates/notez-cli/src/tui/tree/move_prompt.rs:1195` and `crates/notez-cli/src/tui/tree/folder.rs:310`: their test lists of `footer::Mode` variants do not include `Mode::ConfirmQuit` (the files are not in my scope).
+- `crates/notez-cli/src/tui/tree/editor.rs:780`: the editor-open footer still shows `q quit` for the tree and preview panes; it is accurate (q asks) but does not mention the question.
+- `README.md:508`: the paragraph on unsaved changes still lists `q` among the keys that ask, without the new `quit? y/n` step before it for the tree and preview focus.
+
+NZ-89: review accepted first; fix cycles 0; owner decisions 0; worker 8; review 2; models standard/standard; usage 120790; 56814
+
 ### NZ-88 (#117): a sync wave crosses the list when a sync finishes
 
 Filed by the owner session 2026-12-09 on his "write them up as tickets";

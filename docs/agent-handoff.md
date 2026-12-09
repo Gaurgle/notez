@@ -9,8 +9,8 @@ dated words and the pre-0.8.0 baton (archived 2026-10-30).
 
 Lead `e74bbb17` (Claude `nz-coordinator`, Fable 5.2) took over 2026-12-09
 18:41 on his "lets get started?"; lead `c26dc5ef` released 2026-11-08, no
-workers were running. `main` = `242725a` (NZ-86, 87, 88 merged, log).
-Worktrees: `.claude/worktrees/NZ-89` (worker running); 86 to 88 to sweep.
+workers were running. `main` = `7f0ce13` (NZ-86 to NZ-89 merged, log), CI
+green. No ticket worktrees, no agent running.
 
 ## Standing authority
 
@@ -30,8 +30,8 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## In flight
 
-- NZ-89 (#118): In progress on his "then do ticket 89", record on #118;
-  stops at Ready to integrate for his try. Then NZ-90, NZ-91, on his word.
+- Nothing running. Asked him, no answer yet: one question, not two, when
+  `q` meets unsaved editor changes (his words on #118); not filed.
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
@@ -49,7 +49,7 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## Next step
 
-NZ-89 to his try; NZ-90 (core API to him), NZ-91 (after NZ-83?), NZ-77b
+On his word: NZ-90 (core API to him), NZ-91 (after NZ-83?), NZ-77b
 (#106), then NZ-81, NZ-82, NZ-83 (alone: NZ-69 shares `tui/todo.rs`),
 NZ-84, NZ-85. Still queued (his 2026-11-03/04 words): NZ-65 (his call);
 NZ-69 (on his go); NZ-67 parked; NZ-30 (no brief).
