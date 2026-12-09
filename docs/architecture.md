@@ -5,9 +5,11 @@ accepted. `nz-architect` keeps the as-is sections true; the target shape and
 its rules are Andreas's. How the doc is used: `docs/agent-workflow.md`,
 "Architecture". Scope model and storage design: `DESIGN.md`.
 
-As-is sections measured 2026-11-08 at `main` = `642ee41`. Counts are from
-`rg` over import paths, `wc -l`, and `#[test]` markers; "non-test" lines are
-the lines before a file's `mod tests`.
+As-is sections measured 2026-11-08 at `main` = `642ee41`; module map,
+dependencies and state re-measured 2026-12-09 at `main` = `a401031` (code
+as of `0102b28`, 0.2.2) for the editor pane, the inspector and the todo
+card. Counts are from `rg` over import paths, `wc -l`, and `#[test]`
+markers; "non-test" lines are the lines before a file's `mod tests`.
 
 ## Overview
 
@@ -21,10 +23,13 @@ One Cargo workspace, two crates, one version (`0.2.2`, `docs/versioning.md`):
   contract.
 - `crates/notez-cli`: the `notez` binary and its aliases (`todoz`, `treez`,
   `logz`, ...). Three layers inside: `cli` (clap types), `commands` (one
-  module per subcommand), `tui` (ratatui browser and todo board).
+  module per subcommand), `tui` (ratatui browser with an editor pane, and
+  the todo board).
 
-Size: 44,398 lines of Rust in total (tests included). notez-core 6,279 of
-them; notez-cli 38,119, of which `tui/` is about 31,000.
+Size: 54,147 lines of Rust in total (tests included). notez-core 5,719 of
+them; notez-cli 48,428, of which `tui/` is 41,267 (`tui/tree/` 21,377).
+The total on 2026-11-08 was 44,398 (notez-core 5,703, notez-cli 38,695);
+almost all the growth since is in `tui/`.
 
 ## Module map
 
@@ -47,21 +52,40 @@ them; notez-cli 38,119, of which `tui/` is about 31,000.
 | `migrate` | notez-cli layout to notez | `PlanItem` |
 | `util/` (`sanitize`, `tilde`, `tools`) | file names, `~` display, external tool lookup | |
 
-Largest file: `todo/mod.rs`, 947 lines (629 non-test). 204 unit tests.
+Largest file: `todo/mod.rs`, 947 lines (629 non-test). 205 unit tests.
 
 ### notez-cli (`crates/notez-cli/src`)
 
 | Layer | Files | Role |
 |---|---|---|
-| `main.rs` (1,054; 588 non-test) | | argv rewrite for aliases, `decide` which action, config load, auto-register discovered projects, open-pull and after-sync around interactive sessions, help text |
+| `main.rs` (1,104; 614 non-test) | | argv rewrite for aliases, `decide` which action, config load, auto-register discovered projects, `todo_view` (which board bare `todoz` opens), open-pull and after-sync around interactive sessions, help text |
 | `cli/mod.rs` (334) | `Cli`, `Commands` | clap derive types only |
-| `commands/` | 21 modules, `add` 1,343 lines (492 non-test), `tree` 1,073 (446), `agenda` 623 (326), `todo` 332, the rest under 300 | one `run` per subcommand; `tree` and `todo` build the data and start a TUI session |
-| `tui/` shared | `mod` (enter/leave, editor, Vim command mode), `header` (`SyncState`, `VaultRepo`), `footer`, `panes`, `prompt`, `line_edit`, `notice`, `help`, `theme`, `text`, `clipboard`, `yank`, `sync` (`VaultSync` background runner), `tags`, `todo_rows`, `move_path` | widgets and session plumbing shared by both sessions |
-| `tui/markdown`, `tui/highlight`, `tui/lint` | 1,931, 895, 787 lines | preview rendering: pulldown-cmark, tree-sitter grammars, diagnostics (lint computed, not yet shown) |
-| `tui/tree/` | 15 files, 16,000 lines total; `render` 2,760 (799 non-test), `input` 2,070 (1,692), `move_prompt` 2,016 (691), `preview` 1,741 (608), `bulk` 1,618 (614), `model` 1,593 (684), `delete` 1,556 (424), `test_support` 697 | the browser: `Forest` of `TreeNode`s built from `SectionSpec`s, one event loop in `input.rs` |
-| `tui/todo.rs` | 5,151 lines, 3,059 non-test, one file | the todo board: `run_board`, one `event_loop` (lines 1586 to 3011, 1,425 lines) |
+| `commands/` | 21 modules, `add` 1,341 lines (490 non-test), `tree` 1,073 (446), `agenda` 623 (326), `todo` 426 (312), the rest under 300 | one `run` per subcommand; `tree` and `todo` build the data and start a TUI session |
+| `tui/` shared | `mod` (enter/leave, editor, Vim command mode), `header` (`SyncState`, `VaultRepo`), `footer` (the shared `Mode` enum), `panes`, `prompt` (`Prompt`, `Confirm`), `line_edit`, `notice`, `help`, `theme`, `text`, `clipboard`, `yank`, `sync` (`VaultSync` background runner), `tags`, `todo_rows`, `move_path` | widgets and session plumbing shared by both sessions |
+| `tui/markdown`, `tui/highlight`, `tui/lint` | 1,931 (1,192 non-test), 895, 787 lines | preview rendering: pulldown-cmark, tree-sitter grammars, diagnostics (lint computed, not yet shown) |
+| `tui/vim_edit.rs`, `vim_edit/{plain,tests}.rs` | 1,677 non-test lines, 101 in `plain`; tests in their own file (862 lines, 61 tests) | `VimEdit`: a modal text buffer as a pure state machine. `handle_key` returns an `Action` (write, quit, focus move, resize) for the owner to carry out. No drawing, no I/O, no ratatui: crossterm key types only. `plain` is the same buffer with the vim keys off |
+| `tui/edit_panes.rs` | 750 (395) | `EditPanes`: geometry and focus of the three panes while the editor is open (tree, editor, preview), two draggable borders. Pure state; reuses the constants of `panes` |
+| `tui/tree/` | 19 files, 21,377 lines total; `render` 2,866 (865 non-test), `input` 2,411 (1,941), `move_prompt` 2,028 (703), `preview` 1,768 (633), `bulk` 1,668 (664), `delete` 1,616 (438), `model` 1,593 (684), `editor` 1,580 (918), `inspector` 707 (425), `test_support` 697, `editing` 389 (157), `editor/keys` 326 (152) | the browser: `Forest` of `TreeNode`s built from `SectionSpec`s, one event loop in `input.rs` (lines 46 to 1819, 1,774 lines) |
+| `tui/todo.rs` | 5,439 lines, 3,287 non-test, one file | the todo board: `run_board`, one `event_loop` (lines 1720 to 3232, 1,513 lines) |
+| `tui/todo_card.rs`, `tui/preview_motion.rs` | 977 (598), 545 (341) | the board's preview pane: `Card` draws one `TODO.md` from the board's rows with rolled-up `Progress`; `PreviewMotion` times the glide, the reveal and the bar tweens. Used by `tui/todo.rs` only |
 
-838 unit tests in `src`, 5 integration tests in
+Inside `tui/tree/`, added since 2026-11-08 (owner commits `aa41e86`,
+`c578613`):
+
+| Module | Owns | Used by |
+|---|---|---|
+| `editor` | `Editor`: one open file, its `VimEdit`, the saved text, the save and leave rules (`Leave`, `EditorOutcome`), drawing of the pane and its footer hints | `input` (the loop holds `Option<Editor>`), `editing` |
+| `editor/keys` | `EditorKeys` (vim or plain, one value per session) and the pane's top border | `editor`, `input` |
+| `editing` | what a key or a mouse event means while the editor is open and another pane has focus (`OutsideKey`, `EditMouse`); refuses rename, move, delete and create until the editor closes | `input` |
+| `inspector` | `Inspector`: detail rows for the cursor row or the edited file, read once per row and kept until its `stat` changes | `input`, drawn from the loop |
+
+Over the size limit of rule 7 (non-test lines): `tui/todo.rs` 3,287,
+`tui/tree/input.rs` 1,941, `tui/vim_edit.rs` 1,677, `tui/markdown.rs`
+1,192. Next below it: `tui/tree/editor.rs` 918, `tui/tree/render.rs` 865.
+Functions over 300 lines: the two event loops, 1,774 and 1,513 lines; no
+other function is over 200 (`main` is 172).
+
+1,023 unit tests in `src`, 5 integration tests in
 `tests/storage_scenarios.rs` (DESIGN.md scenarios A, C, E, I, J; B, D, F,
 G, H, K have no test).
 
@@ -77,27 +101,45 @@ tags`; `filter -> tags`; `search -> core, config`; `migrate -> config, util`;
 config`; `core/project -> util`. No cycles beyond `config <-> core`
 (`registry` uses `core::Project`, `resolve` and `aggregate` use `Config`).
 
-notez-cli into notez-core (87 distinct file-to-module edges): `config` 22,
-`core` 18, `util` 14, `tags` 11, `todo` 6, `sync` 6, `filter` 6,
-`note_tags` 2, `search` 1, `migrate` 1.
+notez-cli into notez-core (96 distinct file-to-module edges in `src`):
+`core` 24, `config` 22, `util` 14, `tags` 13, `todo` 7, `sync` 6,
+`filter` 6, `note_tags` 2, `search` 1, `migrate` 1.
 
 Inside notez-cli:
 
 - `main -> cli, commands, tui::header::SyncState, commands::tree::View`.
 - `commands -> tui`: `commands/tree.rs:18-19` (`SyncState`, `run_tree`,
-  `TreeContext`, `SectionSpec`, `NewNoteRoots`), `commands/todo.rs:18-19`
+  `TreeContext`, `SectionSpec`, `NewNoteRoots`), `commands/todo.rs:21-22`
   (`SyncState`, `run_board`, `BoardContext`), `commands/cp.rs:13`
   (`clipboard`).
-- `tui -> commands`: `tui/tree/mod.rs:40` (`commands::{add, mkdir,
-  rename}`), used by the browser's new-note, mkdir and rename prompts.
-  Together with the line above this is a `commands <-> tui` cycle.
+- `tui -> commands`: `tui/tree/mod.rs:41` (`commands::{add, mkdir,
+  rename}`), used by the browser's new-note, mkdir and rename prompts
+  (11 call sites in `input`, `new_note`, `folder`, `rename_prompt`), and
+  `tui/tree/rename_prompt.rs:4` (`commands::agenda::is_daily_log`, since
+  NZ-76). Together with the line above this is a `commands <-> tui` cycle.
 - `tui -> cli`: none.
+- The editor pane's edges stay inside `tui`: `tree/editor -> vim_edit,
+  edit_panes, tree/preview, theme`; `tree/editor/keys -> tree/render,
+  footer, theme`; `tree/editing -> tree/editor, tree/input, edit_panes,
+  vim_edit`; `edit_panes -> panes`. `vim_edit` imports no ratatui and no
+  notez-core; `edit_panes`, `preview_motion` and `tree/editor` import no
+  notez-core.
+- `tree/inspector -> notez_core::{core::dates, tags}`, `tree/{doc_type,
+  model, preview}`, `clipboard`. `todo_card -> notez_core::{core, tags,
+  todo}`, `theme`. `preview_motion -> theme`. `todo_rows` is shared by
+  `tui/todo.rs` and `tree/{preview,render}`.
 
-`git` is spawned from 14 files. In core: `sync.rs`, `core/project.rs`,
-`core/resolve.rs`. In the CLI: `commands/tree.rs` (4 sites),
-`commands/sync.rs` (3), `tui/sync.rs` (3), `tui/header.rs` (3), `main.rs`,
+`git` is spawned by production code at 6 sites: in core `sync.rs:135` and
+`core/project.rs:147`; in the CLI `commands/sync.rs:28,37` (pull and push
+of the explicit `notez sync`), `tui/header.rs:114` (`git_output`, behind
+the header's repo, upstream, fetch-age and dirty-count probes) and
+`tui/sync.rs:124` (`head`). Every other `Command::new("git")` in `src`
+(19 sites in 13 files, among them all of `commands/tree.rs`,
 `commands/add.rs`, `commands/mkdir.rs`, `commands/logz.rs`,
-`tui/tree/folder.rs` (1 each), plus `build.rs` and the test helper.
+`commands/todo.rs`, `main.rs`, `tui/tree/folder.rs` and
+`core/resolve.rs`) is a fixture inside a `mod tests`, next to `build.rs`
+and the integration test helper. The 2026-11-08 count of 14 files did not
+separate the two.
 
 No layer test exists; the edges above are hand-counted with `rg`.
 
@@ -116,10 +158,15 @@ No layer test exists; the edges above are hand-counted with `rg`.
    global, then other projects, per DESIGN.md "TUI aggregation"), and hands
    them to `tui::tree::run_tree` with a `rebuild` closure. The session
    returns changed `.tags` maps per tag root and the caller persists them.
-4. The todo board (`commands/todo.rs`) calls `notez_core::todo::load_board`
-   or `load_scope_board`, then `tui::todo::run_board`. The session returns
-   `BoardOutcome { items, dirty }`; only dirty source files are rewritten
-   through `todo::save_todos_for`.
+4. The todo board: `main::todo_view` picks the scope and whether the board
+   shows every store of the project (bare `todoz` in a project does; in
+   the vault it is the global board). `commands/todo.rs::build_board`
+   then calls `notez_core::todo::load_board` for the global board, or
+   `todo::load_single_todo` once per store under a header row it
+   synthesizes, and appends the code TODOs it scans with `rg`. Then
+   `tui::todo::run_board`. The session returns `BoardOutcome { items,
+   dirty }`; only dirty source files are rewritten through
+   `todo::save_todos_for`.
 5. Around both sessions `main` runs the opening pull
    (`notez_core::sync::pull_on_open`), classifies it into a
    `tui::header::SyncState` for the header, and runs `auto_sync` after.
@@ -127,6 +174,19 @@ No layer test exists; the edges above are hand-counted with `rg`.
    also polls source files (`probe_*`) and reloads on change.
 6. The preview pane (both sessions) reads the selected file and renders it
    through `tui::markdown` or `tui::highlight`, cached by `PreviewKey`.
+   On the board the preview of a `TODO.md` is `tui::todo_card::Card`,
+   drawn from the board's rows in memory, with `PreviewMotion` timing its
+   moves.
+7. The editor pane (browser only): `e` or Enter on a note calls
+   `tree::editor::Editor::open_with`, which reads the file into a
+   `VimEdit`. A key goes event loop, `Editor`, `VimEdit::handle_key`; the
+   buffer answers with an `Action`, the `Editor` turns it into an
+   `EditorOutcome` (close, quit, open another file) and the loop carries
+   that out. A save (`:w`, Ctrl-s or the leave prompt) writes the file
+   (`tree/editor.rs:192`). While the editor is open the preview pane
+   renders the buffer, not the file, and `tree::editing` decides what a
+   key means in the other two panes. `o` opens the external editor as
+   before.
 
 epoz calls notez-core directly (at least `todo::load_board`, per
 DESIGN.md) and shares every on-disk format.
@@ -137,12 +197,13 @@ DESIGN.md) and shares every on-disk format.
 |---|---|---|
 | `config.toml`, `registry.toml` | XDG config dir | `notez_core::config` (`Config::save`, `ProjectRegistry::save`); `main::register_discovered` and `commands/{attach,detach,setup,init}` call them |
 | `.notez-config.toml` | vault root, synced | `notez_core::config::metadata` |
-| Note files | the four scope roots | created by `commands/add.rs` (`create_new_note_file`, 4 write sites), `commands/log.rs`, `commands/logz.rs`; renamed, moved and deleted by `commands/rename.rs`, `commands/mkdir.rs`, `tui/move_path.rs` (4), `tui/tree/delete.rs` (3), `tui/tree/rename_prompt.rs`; edited only by the external editor |
-| `TODO.md` files | per store and `_todos/<category>/` | `notez_core::todo::{save_all_todos, save_todos_for}`; the board calls them on exit and before a sync; `commands/todo.rs` creates a category dir |
+| Note files | the four scope roots | created by `commands/add.rs` (`create_new_note_file`, `create_dated_in_dir`), `commands/log.rs`, `commands/logz.rs`; renamed, moved and deleted by `commands/rename.rs`, `commands/mkdir.rs`, `tui/move_path.rs` (4), `tui/tree/delete.rs` (2), `tui/tree/rename_prompt.rs` (2); contents edited by the external editor and, since 0.2.2, by the browser's editor pane (`tui/tree/editor.rs:192`, `Editor::save`, the one content write site in `tui/`) |
+| `TODO.md` files | per store and `_todos/<category>/` | `notez_core::todo::{save_all_todos, save_todos_for}` (`todo/mod.rs:480`); `commands/todo.rs` calls `save_todos_for` after the session, and the board calls it inside the session before a sync, on a reload (`R` or a change on disk) and when it adds a category (`tui/todo.rs:2396,2753,3160,3177`). Two writers outside core: `commands/todo.rs:70` (`quick_add` appends a `- [ ]` line to the file's text) and `tui/todo.rs:2748-2749` (the board's new-category prompt creates the folder and an empty `TODO.md`, global board only) |
 | `.tags` | per tag root | `notez_core::note_tags` (1 write site). The browser edits the maps in memory, retires keys on rename, move and delete (`bulk`, `delete`, `move_prompt`, `rename_prompt`), and returns them to `commands/tree.rs` to persist |
-| The vault git repo | `~/notez` | `notez_core::sync` for commit, pull, push; `tui/header.rs` and `tui/sync.rs` probe it directly |
-| Frontmatter dates | inside notes | nobody yet: `frontmatter::set` has no caller (CHANGELOG, Unreleased) |
-| Session state (cursor, modes, panes, search, drag, prompts) | locals of `tui/tree/input.rs::event_loop` and `tui/todo.rs::event_loop`, plus `Forest` for the tree | the event loops only; nothing escapes a session except the outcomes above |
+| The vault git repo | `~/notez` | `notez_core::sync` for commit, pull, push; `commands/sync.rs:28,37` runs its own pull and push; `tui/header.rs:114` and `tui/sync.rs:124` read it directly (see Dependencies) |
+| Frontmatter | inside notes | `notez_core::core::frontmatter::set` is the one writer of a key; its only callers are `commands/add.rs:247,250` (`due` and `event` at creation, `notez add --due/--on`). No code changes a key of an existing note. A save from the editor pane rewrites the whole file, block included |
+| Session state (cursor, modes, panes, search, drag, prompts) | locals of `tui/tree/input.rs::event_loop` (44 `let mut` locals) and `tui/todo.rs::event_loop` (46), plus `Forest` for the tree. A mode is a `bool` or an `Option` local; `footer::Mode` is derived from them for the footer and the pane borders | the event loops only; nothing escapes a session except the outcomes above |
+| The editor pane (open file, buffer, undo history, unsaved changes, vim or plain keys, pane split, inspector cache) | `Option<Editor>`, `EditPanes`, `EditorKeys` and `Inspector` locals of the tree's `event_loop`; the buffer inside `Editor.vim` (`VimEdit`) | `Editor::handle_key` and the loop. Nothing but a save leaves the session. An unsaved buffer is never dropped silently: `:q` refuses, and `q`, Ctrl-c and opening another file ask to save, discard or keep editing |
 
 ## Where the domain rules live
 
@@ -172,7 +233,20 @@ In the CLI, where epoz cannot reach them:
   core's `todo` and `migrate` and the CLI's `commands/{todo,add}.rs`,
   `tui/todo.rs`, `tui/lint.rs` and `tui/tree/{render,doc_type,delete}.rs`
   read `TODOS_DIR` and `TODO_FILE` from it. `00_quick-notes`, `daily*`
-  and the alias names were not recounted.
+  and the alias names were not recounted. Measured 2026-12-09:
+  `tui/tree/rename_prompt.rs:37` keeps its own `TODO_FILE = "TODO.md"`
+  (NZ-76), and the store folders `personal`, `notez` and `.notez` are
+  path literals in `commands/tree.rs` (12 sites), `commands/agenda.rs`
+  (2), `commands/nav.rs`, `tui/todo.rs:1018-1020` (`scope_of`),
+  `tui/tree/new_note.rs:60` and `tui/tree/move_prompt.rs:340`, as they
+  are in core outside `core/resolve` (`todo/mod.rs:400-416`,
+  `aggregate`, `project`, `migrate`).
+- Which stores a board shows and under which header rows
+  (`main.rs` `todo_view`, `commands/todo.rs:96-195` `build_board` and
+  `push_store`), and the quick add's line format (`commands/todo.rs:44-75`).
+- How todo progress rolls up into a file's bar and a task's meter
+  (`tui/todo_card.rs`, `weighted`): presentation today, a rule the day
+  epoz shows the same number.
 
 ## Target shape
 
