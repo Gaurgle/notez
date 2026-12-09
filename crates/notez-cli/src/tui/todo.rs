@@ -32,6 +32,7 @@ use super::panes::{self, Pane, Panes, Press};
 use super::notice::Notice;
 use super::prompt::{Confirm, Prompt};
 use super::sync::VaultSync;
+use super::sync_wave::SyncWave;
 use super::preview_motion::{self, Band, PreviewMotion};
 use super::todo_card;
 use super::yank::{ends_yank_flash, paint_sweep_over, show_yank, YankFlash};
@@ -1780,6 +1781,7 @@ fn event_loop(
     // `y` was pressed: the next key finishes the copy chord (see `yank_row`).
     let mut yank_pending = false;
     let mut yank_flash = YankFlash::default();
+    let mut sync_wave = SyncWave::default();
     let todos_dir = ctx.global.then(|| config.notez_root_path().join(resolve::TODOS_DIR));
     // The file-change probe's last reading, taken fresh after every reload.
     let mut probe = probe_snapshot(&probe_paths(&items, todos_dir.as_deref()));
@@ -2078,6 +2080,7 @@ fn event_loop(
                         }
                     }
                 }
+                sync_wave.paint(frame.buffer_mut(), list_area, drawn_at);
 
                 // A folded preview is neither read nor drawn.
                 if let Some(preview_rect) = preview_rect {
@@ -2342,6 +2345,7 @@ fn event_loop(
             let now = Instant::now();
             let wait = status_message.wait(vault_sync.poll_interval(PROBE_INTERVAL), now);
             let wait = yank_flash.wait(wait, now);
+            let wait = sync_wave.wait(wait, now);
             let wait = preview_motion.wait(wait, now);
             if event::poll(wait).context("failed to poll for events")? {
                 break Wake::Input(event::read().context("failed to read event")?);
@@ -2349,13 +2353,18 @@ fn event_loop(
             let finished = vault_sync.take_finished();
             if let Some(done) = &finished {
                 status_message.finished(done, Instant::now());
+                sync_wave.start(done, Instant::now());
                 vault_dirty.mark_stale();
                 sync_pulled |= done.moved;
             }
             let now = Instant::now();
             // Both, not `||`: a message ending during the flash still goes.
-            let flash_frame = yank_flash.tick(now) | preview_motion.tick(now);
-            if status_message.expire(now) | flash_frame {
+            let flash_frame =
+                yank_flash.tick(now) | sync_wave.tick(now) | preview_motion.tick(now);
+            // The pass that takes a finished sync probes first, so a pull's
+            // reload or held message is not put off by the wave; every way
+            // out of that pass redraws.
+            if (status_message.expire(now) | flash_frame) && finished.is_none() {
                 break Wake::Redraw;
             }
             if vault_sync.running() || !can_probe {

@@ -599,8 +599,9 @@ now, without quitting: it first saves what quit would save (tag edits in the
 tree, unsaved board edits), then commits, pulls and pushes on a background
 thread, so the view stays usable. The header shows `syncing`, then the
 result (`synced`, `offline` or `no upstream`, or `pull stopped` with git's
-first line in the footer). When the sync changed files the view reloads as
-with `R`, the cursor staying on its row; tags pulled from another machine
+first line in the footer). After `synced`, a short wave crosses the file
+list or the item list once, left to right; it never holds up a key. When
+the sync changed files the view reloads as with `R`, the cursor staying on its row; tags pulled from another machine
 show, and tags set while the sync ran are kept. `S` again while one runs
 says `sync already running`, and quitting waits for it before the exit
 sync. `S` does nothing, with a one-line reason, when the opening pull
