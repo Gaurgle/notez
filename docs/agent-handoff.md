@@ -30,8 +30,8 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## In flight
 
-- Asked, no answer yet: one question, not two, when `q` meets unsaved
-  editor changes (his words on #118). Needs his yes before a ticket.
+- NZ-92 (#121): Ready, not started. A quit that meets unsaved editor
+  changes asks once and warns they are discarded (his words in the issue).
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
@@ -49,7 +49,7 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## Next step
 
-On his word: NZ-90 (core API to him), NZ-91 (after NZ-83?), NZ-77b
+On his word: NZ-92, NZ-90 (core API to him), NZ-91 (after NZ-83?), NZ-77b
 (#106), then NZ-81, NZ-82, NZ-83 (alone: NZ-69 shares `tui/todo.rs`),
 NZ-84, NZ-85. Still queued (his 2026-11-03/04 words): NZ-65 (his call);
 NZ-69 (on his go); NZ-67 parked; NZ-30 (no brief).

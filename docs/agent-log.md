@@ -2125,7 +2125,12 @@ written); "its good, ..." (NZ-89, on #118); "all is merged? you can
 install": the lead ran `./install.sh` once on that word (notez 0.2.2 at
 `9e85efc` in `~/.local/bin`), which grants nothing standing, installing
 stays his; "and lets stop for today when this is clean and green": the
-lead released the baton.
+lead released the baton. After the release, same session: "oh, the unsaved
+question.. do as 'it would be done' warn, but dont force, so if i try to
+quit while unsaved changas are made, say that they'll be discarded?",
+filed as NZ-92 (#121), Ready, not started; and "ship the relay conf edits
+as well.": claude-config `cf51b73` (the scope-from-callers sentence in
+the Relay template and changelog), committed and pushed on that word.
 
 ### 2026-12-08: owner session outside Relay (todoz board and preview)
 
