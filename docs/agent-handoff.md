@@ -24,14 +24,14 @@ CI green). Worktrees: `.claude/worktrees/NZ-87`.
 | Up to three workers on disjoint files, merges one at a time | 2026-10-10 14:05 | standing | revoked by word |
 | Run the 2026-10-15 queue (see Next step) | 2026-10-15, two entries, archived verbatim | the queue below; look changes stop at Ready to integrate for his try | queue done |
 | Architecture refactor tickets P1 to P6 (`docs/architecture.md`): file, run in the recommended order, P1 before or with NZ-76, merge as you go | 2026-11-08 (words in the log) | NZ-80 to NZ-85 (#109 to #114); one seam each, no behavior change | NZ-85 Done |
-| "do the tickets you think is best": the lead picks and orders | 2026-12-09 18:40 (log) | NZ-87 to NZ-91 and the queue in Next step; look changes stop at Ready to integrate; NZ-91 needs his yes on the tag form; NZ-90's core API goes to him | revoked by word |
+| "do the tickets you think is best": the lead picks and orders | 2026-12-09 18:40 (log) | NZ-87 to NZ-91 and the queue in Next step; look changes stop at Ready to integrate; NZ-91 is form A (his "91: A", #120), brief to rewrite; NZ-90's core API goes to him | revoked by word |
 
 Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## In flight
 
-- NZ-87 (#116): In progress, record on the issue. One at a time after it:
-  NZ-88, NZ-89, NZ-90, NZ-91 (they share `tree/input.rs`, `tui/todo.rs`).
+- NZ-87 (#116): accepted `2c1e390d3232`, `61a5728` pushed, gate owner look
+  (record on #116). Then one at a time: NZ-88, NZ-89, NZ-90, NZ-91.
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
