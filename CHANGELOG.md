@@ -11,6 +11,8 @@ decide when to move its pin.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-09
+
 ### notez-core
 
 Dates on notes and todos, read-only (NZ-48, design in
@@ -196,5 +198,6 @@ changes to it and to the on-disk formats.
 - Sync: `sync::pull_on_open`, `auto_sync`, `commit_pending` and the
   `AutoSync` result.
 
-[Unreleased]: https://github.com/Gaurgle/notez/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Gaurgle/notez/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Gaurgle/notez/compare/v0.1.0...v0.2.2
 [0.1.0]: https://github.com/Gaurgle/notez/releases/tag/v0.1.0
