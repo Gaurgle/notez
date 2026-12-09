@@ -7,10 +7,10 @@ dated words and the pre-0.8.0 baton (archived 2026-10-30).
 
 ## Current lead
 
-None. Lead `c26dc5ef` (Claude `nz-coordinator`, Fable 5.1) RELEASED the
-baton 2026-11-08 14:50 after his "you can merge 76" (retaken for that) on
-his earlier "then stop for today". No workers or reviewers running. `main`
-= `origin/main` = `343fab1` (NZ-76, CI green). No ticket worktrees.
+Lead `e74bbb17` (Claude `nz-coordinator`, Fable 5.2) took over 2026-12-09
+18:41 on his "lets get started?"; lead `c26dc5ef` released 2026-11-08, no
+workers were running. `main` = `origin/main` = `0102b28` at takeover (0.2.2,
+CI green). Worktrees: `.claude/worktrees/NZ-87`.
 
 ## Standing authority
 
@@ -24,20 +24,20 @@ his earlier "then stop for today". No workers or reviewers running. `main`
 | Up to three workers on disjoint files, merges one at a time | 2026-10-10 14:05 | standing | revoked by word |
 | Run the 2026-10-15 queue (see Next step) | 2026-10-15, two entries, archived verbatim | the queue below; look changes stop at Ready to integrate for his try | queue done |
 | Architecture refactor tickets P1 to P6 (`docs/architecture.md`): file, run in the recommended order, P1 before or with NZ-76, merge as you go | 2026-11-08 (words in the log) | NZ-80 to NZ-85 (#109 to #114); one seam each, no behavior change | NZ-85 Done |
+| "do the tickets you think is best": the lead picks and orders | 2026-12-09 18:40 (log) | NZ-87 to NZ-91 and the queue in Next step; look changes stop at Ready to integrate; NZ-91 needs his yes on the tag form; NZ-90's core API goes to him | revoked by word |
 
 Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## In flight
 
-- NZ-76 (#105): Done, merged 343fab1 after his "you can merge 76" (log).
-  NZ-80 Done (log). Next: NZ-86 (#115, Ready), NZ-77b (#106), then NZ-81
-  to NZ-85 (P3, P4, P2, P5, P6) in that order.
+- NZ-87 (#116): In progress, record on the issue. One at a time after it:
+  NZ-88, NZ-89, NZ-90, NZ-91 (they share `tree/input.rs`, `tui/todo.rs`).
 - NZ-62 (#88): Review, gate owner look; the uncommitted design doc was lost
   with its worktree (2026-11-08); summary is the last comment on #88; redo
   needs his word.
-- 2026-12-08, outside Relay, owner session: `37e24dc`, `cfe968a` and a
-  vault fix are on `main` (log, day notes). Touches NZ-74, NZ-69, NZ-83:
-  read the comments on #103, #95, #112 before you run them.
+- Outside Relay, owner sessions 2026-12-08/09 (`37e24dc` to `0102b28`, log)
+  changed `tui/tree/*` and `tui/todo.rs`. Read #103, #95, #112 and recheck
+  the briefs of NZ-74, NZ-69, NZ-67, NZ-77b, NZ-83 before a run.
 
 ## Open questions
 
@@ -49,7 +49,7 @@ Installing, tags and releases are his. NZ-18 and NZ-47d do not run.
 
 ## Next step
 
-NZ-86 (#115, his 2026-11-05 "daily logs should get stamped"), then NZ-77b
+NZ-87, then NZ-86 (#115) while he tries 87, then NZ-88 to NZ-90, NZ-77b
 (#106), then NZ-81, NZ-82, NZ-83 (alone: NZ-69 shares `tui/todo.rs`),
 NZ-84, NZ-85. Still queued (his 2026-11-03/04 words): NZ-65 (his call);
 NZ-69 (on his go); NZ-67 parked; NZ-30 (no brief).

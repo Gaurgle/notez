@@ -2006,6 +2006,17 @@ it bases on `main` when its turn on the tree.rs line comes).
 In flight entries that cover several tickets or a whole wave, newest day
 first, in the order they were written within a day.
 
+### 2026-12-09: lead `e74bbb17` takes over, standing scope
+
+Andreas, 2026-12-09 18:35 to 18:40, lead session: "lets get started?",
+then, after the lead listed NZ-87 to NZ-91 and asked for their order,
+priority and the NZ-91 mark form: "ok. do the tickets you think is best."
+The lead reads this as: pick and order tickets among NZ-87 to NZ-91 and the
+recorded queue, and set their priority. It does not answer the NZ-91 tag
+form, and it adds no merge authority for look changes. `main` was `0102b28`;
+the owner's 2026-12-09 commits (`2f28252`, `aa41e86`, `c578613`, `0102b28`,
+0.2.2) were made outside Relay.
+
 ### 2026-12-08: owner session outside Relay (todoz board and preview)
 
 Andreas worked directly with Claude (Opus 5.5, then Fable 5.2) in a plain
