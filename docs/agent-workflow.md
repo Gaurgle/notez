@@ -1,4 +1,4 @@
-<!-- relay-template: 0.9.2; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
+<!-- relay-template: 0.9.3; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
 <!-- relay-board: owner=Gaurgle project=2 prefix=NZ -->
 # Agent workflow (Relay)
 
@@ -298,6 +298,12 @@ on the same finding end the ticket's run: escalate with the evidence.
    refuses until you do. Wait for CI with
    `gh run watch <run-id> --exit-status` as a background command, so the
    harness reports when it ends; never poll in a loop of short sleeps.
+
+   Dispatch at acceptance. When the reviewer has accepted a ticket and the
+   combined checks pass, the lead may dispatch the next ticket in scope on
+   the accepted commit, before that ticket's CI and merge finish. The merge
+   conditions do not change. If the accepted ticket then fails CI or the
+   gate, the lead stops the dependent worker and re-bases its work.
 7. Keep the worktree until the ticket is integrated or explicitly discarded.
    The lead runs `scripts/relay-sweep main` on start and after every merge. It removes a
    ticket's worktree and local branch only when the branch is merged into
@@ -339,8 +345,11 @@ Every piece of Relay state has one home, chosen by when it is read:
   record, open questions, the next step. No narrative, no finished work,
   nothing older than the live authority.
 - **Read when the ticket comes up: the ticket record**, one comment on the
-  issue that the lead posts at dispatch and edits at each state change
-  (`gh issue comment --edit-last` or the comment's URL). It holds base,
+  issue that the lead posts at dispatch and edits at each state change.
+  Edit it by its comment id, the number after `#issuecomment-` in the URL
+  that `gh issue comment` prints:
+  `gh api -X PATCH repos/{owner}/{repo}/issues/comments/<id> -F body=@<file>`.
+  Never use `--edit-last`: the last comment can be a ruling. It holds base,
   branch, worktree, worker and reviewer with model and effort, each review
   as diff id plus verdict and tokens, commit SHA, CI run id, the combined
   verify SHA, the gate (`relay-gate holds`, `owner look`, `dependency`, `ci red`) and
@@ -360,6 +369,8 @@ Every piece of Relay state has one home, chosen by when it is read:
 `scripts/relay-retro` aggregates those lines (first-review rate, fix
 cycles, minutes and tokens per role, grouped by models) so a retrospective
 or a model trial is a command, not a tally.
+
+Run `date` before you write a time in any record. Never estimate the time.
 
 **Standing authority** is a table in the baton, one row per live permission:
 what, granted when, scope, until (a date, a milestone or "revoked by
@@ -397,6 +408,8 @@ order". Before the first round, record in the handoff the scope, date, a cap
 (tickets or hours) and any extra stop conditions. Each round the lead
 reconciles live state, runs the sweeper, integrates what is ready under the
 safe-merge rule, dispatches the next ticket in scope and updates the handoff.
+The next ticket need not wait for the merge: step 6 of "Isolation and
+integration" holds here too.
 
 Wait for workers and reviewers through the harness's completion notices and
 for CI through a background `gh run watch`; the loop's own fallback wakeup is
@@ -405,6 +418,22 @@ the scope or cap is reached, a safe-merge condition fails or is unclear,
 acceptance needs the owner's judgment, a blocker survives two fix cycles, CI
 on `main` is red, or the model's usage limit is near. A loop
 grants no authority the policy above does not.
+
+Merges without a prompt, for the length of the run only. The owner's shell
+guard (`hooks/guard-ship.py` in claude-config) asks him about every
+`git merge`, and he is not there to answer. When the policy above delegates
+integration, the lead sets a timed opt-in after it records the run:
+`git config --local claude.agentMergeUntil <time>`, where `<time>` is the
+run's cap as ISO 8601 with an offset (`2026-12-12T08:00:00+01:00`); a run
+capped in tickets gets a time 12 hours ahead. The guard asks the owner about
+that one command, and his yes is the switch. Until that time a merge passes
+the guard when it is `git merge --no-ff ...` run from the repo root with no
+`cd` in the command (or `git -C <repo> merge --no-ff ...`). When the run ends
+or the owner ends it early, the lead runs
+`git config --local --unset claude.agentMergeUntil`; the time is the backstop
+for a lead that never gets there. An attended session sets nothing, so its
+merges ask. The opt-in silences a prompt and nothing more: the safe-merge
+rule and the gate decide every merge.
 
 ## Safe-merge rule
 
@@ -468,6 +497,11 @@ Every code change must pass, in the worktree and on the combined result:
 cargo build --workspace
 cargo test --workspace
 ```
+
+A criterion about look only (a colour, a weight, a glyph) needs one unit test
+at the helper that draws it, or one assertion on a screen a test already
+draws. It does not need a new full-screen test each. A criterion about
+behaviour, position or content keeps its own test.
 
 Never weaken, delete or disable an existing test to make code pass. If a
 contract looks wrong, stop and explain. Documentation-only tickets need a link

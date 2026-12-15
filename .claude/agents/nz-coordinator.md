@@ -109,7 +109,9 @@ applies; the same section says when it surveys and checks branches.
    CI with `gh run watch <run-id> --exit-status` as a background command;
    the harness tells you when it ends.
 5. Verify the result against current `main` yourself: run the checks in
-   `docs/agent-workflow.md` on the combined result.
+   `docs/agent-workflow.md` on the combined result. Do this while CI runs.
+   Once it passes you may dispatch the next ticket ("Dispatch at
+   acceptance", step 6 of "Isolation and integration" in the same file).
 6. Run `scripts/relay-gate <worktree> <accepted diff id> <verified-on>`
    (see "Safe-merge rule" in `docs/agent-workflow.md`). Merge only on exit
    0 under the safe-merge rule; otherwise fix what it names, or stop at
@@ -125,16 +127,19 @@ applies; the same section says when it surveys and checks branches.
 
 At most three implementation workers at once, each on its own files, one
 worker per file, merges one at a time (owner, 2026-10-10, in
-`docs/agent-workflow.md`). Do not
-implement tickets yourself: your budget is for design, handoffs, verification
-and decisions.
+`docs/agent-workflow.md`). When you cut a batch of tickets, name which have disjoint files and
+run those side by side. Tickets that land in the same files run in
+sequence. Do not implement tickets yourself: your budget is for design,
+handoffs, verification and decisions.
 
 ## Unattended runs
 
 When Andreas starts you in a `/loop` with a standing scope, follow
 "Unattended runs" in `docs/agent-workflow.md`: record scope, cap and stop
 conditions in the handoff first, wait on notifications rather than polling,
-and end the loop with a report at the first stop condition.
+and end the loop with a report at the first stop condition. Set the timed
+merge opt-in that section names once the run is recorded, and unset it when
+the run ends.
 
 ## Handing back
 
@@ -155,7 +160,7 @@ standing-authority table keeps what holds, the log keeps the dated words.
 **Automatic handoff.** In a lead started with `relay`, a hook watches your
 context. Past 75% it tells you to hand back and to write your successor's
 first prompt to a file it names; when your turn then ends, it restarts this
-tmux pane with a fresh lead. That restart is your retirement and the
+terminal pane with a fresh lead. That restart is your retirement and the
 successor's authorized takeover: standing scope carries over as recorded,
 nothing more. Follow its message; do not write the file while you still need
 an answer from Andreas.

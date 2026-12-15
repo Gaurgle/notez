@@ -12,8 +12,10 @@
 # line: Relay merges with merge commits, so a merged ticket tip is always a
 # second parent. A branch with no commits of its own (a freshly dispatched
 # ticket) sits on the first-parent line and is kept, however far main has
-# moved since. Squash-merged and fast-forwarded branches are kept and
-# reported too.
+# moved since. A ticket dispatched on another ticket's accepted commit leaves
+# that line when the other ticket merges, so a branch whose tip is still the
+# commit it was created at (its oldest reflog entry) is kept as well.
+# Squash-merged and fast-forwarded branches are kept and reported too.
 #
 # Then it prunes scratch builds in this repo's session scratchpads under
 # $RELAY_SCRATCH_ROOT (default /private/tmp/claude-<uid>): a scratchpad/<dir>
@@ -88,7 +90,9 @@ while IFS= read -r line; do
       if ! git merge-base --is-ancestor "$ref" "$target"; then
         echo "keep   $name ($ref): not merged into $target"; kept=$((kept + 1)); continue
       fi
-      if grep -qxF "$(git rev-parse "$ref")" <<<"$mainline"; then
+      tip=$(git rev-parse "refs/heads/$ref")
+      created=$(git rev-list -g "refs/heads/$ref" 2>/dev/null | tail -1) || created=
+      if [ "$tip" = "$created" ] || grep -qxF "$tip" <<<"$mainline"; then
         echo "keep   $name ($ref): no commits of its own (fresh ticket?)"; kept=$((kept + 1)); continue
       fi
       if $dry_run; then
