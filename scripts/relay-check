@@ -4,13 +4,14 @@
 #
 # Checks: the template version stamped in docs/agent-workflow.md against the
 # skill's VERSION (with the changelog entries marked [migrate] since then),
-# that the Relay scripts are present, leftover {{placeholders}}, the
-# handoff's length and expired standing-authority rows. A cloud session
+# that the Relay scripts are present, leftover {{placeholders}}, leftover
+# merge conflict markers, the handoff's length and expired standing-authority rows. A cloud session
 # without the skill still gets the repo-side checks.
 #
-# Exit 1 when the handoff is over RELAY_HANDOFF_MAX lines (default 60) or
-# a standing-authority row's "Until" date has passed: the lead fixes the
-# baton before dispatching. Everything else is a report.
+# Exit 1 when a Relay file has conflict markers, the handoff is over
+# RELAY_HANDOFF_MAX lines (default 60) or a standing-authority row's "Until"
+# date has passed: the lead fixes that before dispatching. Everything else is
+# a report.
 #
 # Usage: scripts/relay-check [path-to-relay-skill]
 
@@ -70,6 +71,13 @@ leftovers=$(grep -l '{{' docs/agent-workflow.md docs/agent-handoff.md AGENTS.md 
 [ -n "$leftovers" ] && echo "Unfilled {{placeholders}} in: $leftovers"
 
 status=0
+conflicts=$(grep -lE '^(<<<<<<<|>>>>>>>) ' docs/agent-workflow.md docs/agent-handoff.md \
+  docs/agent-log.md AGENTS.md .claude/agents/*.md scripts/relay-* 2>/dev/null)
+if [ -n "$conflicts" ]; then
+  echo "Unresolved merge conflict markers in:"
+  printf '%s\n' "$conflicts" | sed 's/^/  /'
+  status=1
+fi
 if [ -f docs/agent-handoff.md ]; then
   max=${RELAY_HANDOFF_MAX:-60}
   lines=$(wc -l < docs/agent-handoff.md | tr -d ' ')

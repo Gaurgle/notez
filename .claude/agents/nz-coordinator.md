@@ -89,7 +89,11 @@ applies; the same section says when it surveys and checks branches.
    Post the ticket record on the issue (format in "Records" in
    `docs/agent-workflow.md`) and keep it current at each state change; the
    baton holds one line per ticket pointing at it.
-3. When the worker reports, run `scripts/relay-scope <worktree> <base>`.
+3. When the worker reports, run `git status --short` in the main checkout and
+   compare it with step 1. The write guard does not see Bash writes. A change
+   that neither you nor Andreas made stops the ticket: find its cause before
+   you go on, and do not revert it without Andreas's word.
+   Then run `scripts/relay-scope <worktree> <base>`.
    Out-of-scope or guarded files go back to the worker, or to Andreas if
    the ticket needs them; do not spend the reviewer on that. Record the diff
    id in the handoff, then dispatch `nz-reviewer` as a separate
