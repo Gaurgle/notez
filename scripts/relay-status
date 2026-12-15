@@ -107,6 +107,28 @@ case "$ci" in
   *) ci="${warn}CI $ci${off}" ;;
 esac
 
+# The owner's merge switch (`relay merge on|off`); the same keys and times as
+# hooks/guard-ship.py in claude-config reads.
+until=$(git config --local --get claude.agentMergeUntil 2>/dev/null)
+if [ "$(git config --local --bool --get claude.agentMerge 2>/dev/null)" = true ]; then
+  merge_line="${warn}ON, no end time${off}: relay merge off removes it"
+elif [ -n "$until" ] && python3 - "$until" <<'PY' 2>/dev/null
+import re, sys, time
+from datetime import datetime
+value = sys.argv[1]
+if re.fullmatch(r"\d{9,11}", value):
+    end = int(value)
+else:
+    moment = datetime.fromisoformat(value)
+    end = moment.timestamp() if moment.tzinfo else 0
+sys.exit(end <= time.time())
+PY
+then
+  merge_line="${warn}ON until $until${off}"
+else
+  merge_line="off, every merge asks the owner"
+fi
+
 # Ticket worktrees.
 worktrees=
 for dir in .claude/worktrees/*/; do
@@ -142,6 +164,7 @@ line "Template" "$template"
 line "Lead" "$lead ${dim}${model:+($model)}${off} · $lead_line"
 line "Architect" "$architect_line"
 line "$branch" "$head $sync · $tree · $ci"
+line "Merge" "$merge_line"
 line "Worktrees" "${worktrees:-none}"
 line "Next" "${next:-see docs/agent-handoff.md}"
 printf '%s╰%s%s\n' "$accent" "$(rule $(( width - 1 )))" "$off"

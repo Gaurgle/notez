@@ -1,4 +1,4 @@
-<!-- relay-template: 0.9.5; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
+<!-- relay-template: 0.9.6; local-deviations: GitHub Project board read via GraphQL, three workers, docs-only CI rule, install.sh owner-only -->
 <!-- relay-board: owner=Gaurgle project=2 prefix=NZ -->
 # Agent workflow (Relay)
 
@@ -467,6 +467,17 @@ result as the gate in the ticket record. `--guarded-approved` only with the
 owner's ruling on the issue; `--skip-ci-check` only when the policy records
 no CI. Formats, external contracts and owner-look acceptance stay the lead's
 judgment.
+
+**The merge switch.** The owner is the gate by default: his shell guard asks
+him about every merge. `relay merge on 2h` in his own shell lets the lead
+merge without that prompt until the time passes; `relay merge off` ends it
+early, and `scripts/relay-status` shows its state. The switch removes the
+prompt and nothing more. It does not delegate integration: the policy above
+and every condition of this rule still apply. While it is on, one condition is
+added. If the ticket adds a module, moves a responsibility, adds an event or
+changes a dependency edge, `nz-architect` checks the branch first, and
+the lead merges only on `fits` or `fits with note`. In an attended session the
+lead never switches it on; it may ask the owner to.
 
 Merge with `git merge --no-ff` so one ticket is one revertable unit. Stage
 only the ticket's files, never `git add -A`. After the push, confirm CI on
