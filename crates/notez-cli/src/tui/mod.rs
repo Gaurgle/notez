@@ -26,6 +26,7 @@ pub mod tags;
 pub mod text;
 pub mod theme;
 pub mod todo;
+mod todo_arrange;
 pub mod todo_card;
 pub mod todo_rows;
 pub mod tree;

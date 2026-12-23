@@ -121,15 +121,18 @@ In the tree and on the board, the footer shows the keys for the current view.
 |-----|------|------------|
 | `n` `N` | New note, new folder | |
 | `e`, `Enter` | Edit in the editor pane | `e` edits the text |
-| `r` `m` `d` | Rename, move, delete | |
-| `Space` | Mark several rows | |
+| `r` `d` | Rename, delete | `d` deletes |
+| `Space` | Mark several rows | Check |
+| `m` | Move | Mark several todos |
+| `J` `K` | Scroll the preview | Move the todo, or all marked todos |
+| `s` `S` | `s` shows the next scope | Add a subtask, make it a subtask of another todo |
 | `D` | | Set a due date |
 | `a` | | Mark almost done |
 | `/` | Filter | Filter |
 | `yy` `yp` | Copy the content, copy the path | Copy the row, copy the path |
 | `p` | | Show or hide the preview |
 | `R` | Reload from disk | Reload from disk |
-| `S` | Sync now | Sync now |
+| `S` / `r` | `S` syncs now | `r` syncs now |
 
 Every key and every prompt is in the [manual](docs/manual.md).
 

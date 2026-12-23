@@ -123,7 +123,7 @@ fn action_set(marks: &HashSet<PathBuf>, nodes: &[TreeNode]) -> Vec<usize> {
 /// [`MARK_GLYPH`] in the header colour and the whole row is bold. Every
 /// other column stays where it was, so the tag field keeps its click
 /// position.
-pub(super) fn mark_row(mut line: Line<'static>) -> Line<'static> {
+pub(in crate::tui) fn mark_row(mut line: Line<'static>) -> Line<'static> {
     for span in &mut line.spans {
         span.style = span.style.add_modifier(Modifier::BOLD);
     }
@@ -134,7 +134,7 @@ pub(super) fn mark_row(mut line: Line<'static>) -> Line<'static> {
 }
 
 /// The mark count that leads the footer while any row is marked.
-pub(super) fn marked_lead(count: usize) -> Vec<Span<'static>> {
+pub(in crate::tui) fn marked_lead(count: usize) -> Vec<Span<'static>> {
     vec![Span::styled(format!(" {count} marked "), theme::header())]
 }
 

@@ -11,6 +11,14 @@ decide when to move its pin.
 
 ## [Unreleased]
 
+### notez-cli
+
+- todoz: `S` makes a todo, or all marked todos, a subtask of a todo you
+  choose, at either subtask level.
+- todoz: `m` marks todos, and `J`/`K` move all marked todos together. Marked
+  todos with gaps between them close up in their own order.
+- todoz: the sync key is now `r`; it was `S`. The tree keeps `S`.
+
 ## [0.2.2] - 2026-12-09
 
 ### notez-core

@@ -40,7 +40,7 @@ use super::{enter, leave, open_in_editor, text, TuiTerminal};
 use super::{theme, VimCommandMode, VimKey};
 use crate::commands::{add, mkdir, rename};
 
-mod bulk;
+pub(super) mod bulk;
 mod delete;
 mod doc_type;
 mod editing;

@@ -8,7 +8,7 @@
 //! dirty in the returned [`BoardOutcome`]; files the user never touched are
 //! never rewritten (rewriting drops any non-todo text in them).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -35,7 +35,9 @@ use super::quit::{QuitDialog, QuitKey};
 use super::sync::VaultSync;
 use super::sync_wave::SyncWave;
 use super::preview_motion::{self, Band, PreviewMotion};
+use super::todo_arrange;
 use super::todo_card;
+use super::tree::bulk::{mark_row, marked_lead};
 use super::yank::{ends_yank_flash, paint_sweep_over, show_yank, YankFlash};
 use super::{VimCommandMode, VimKey, text, theme, todo_rows};
 #[cfg(test)]
@@ -48,6 +50,10 @@ const FILTERING: &[Mode] = &[Mode::Filter];
 const TEXT_ENTRY: &[Mode] = &[Mode::NewItem, Mode::NewCategory, Mode::AddSubtask, Mode::EditText];
 const COMMAND: &[Mode] = &[Mode::VimCommand];
 const CONFIRMING: &[Mode] = &[Mode::ConfirmDelete];
+const PICKING: &[Mode] = &[Mode::PickParent];
+
+/// Not the tree's `footer::SYNC_KEY`: here `S` sets a parent.
+const SYNC_KEY: char = 'r';
 
 const fn key(
     key: &'static str,
@@ -68,7 +74,7 @@ const TODO_KEYS: &[KeyHint] = &[
     key("j/k", "move", "move down / up (also Down / Up); with the preview focused, scroll it", theme::TEXT, Group::Navigate, BOARD_AND_TAG, Slot::HelpOnly, None),
     key("PgDn/PgUp", "page", "with the preview focused, scroll it a page", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("h/l", "fold", "collapse / expand (also Left / Right); h on a child goes to its parent", theme::TEXT, Group::Navigate, BOARD_AND_TAG, Slot::HelpOnly, None),
-    key("J/K", "reorder", "move todo down / up", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
+    key("J/K", "reorder", "move the todo down / up among its siblings, with its subtasks; with marks, all marked todos (gaps between them close first)", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("wheel", "move", "mouse wheel moves the selection; over the preview, scrolls it", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("click", "select", "click a row to select it and fold a header or parent; click the preview to focus it", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
     key("drag", "reorder", "mouse drag to reorder", theme::TEXT, Group::Navigate, BOARD, Slot::HelpOnly, None),
@@ -77,6 +83,8 @@ const TODO_KEYS: &[KeyHint] = &[
     key("e", "edit", "edit text", theme::MAUVE, Group::Edit, BOARD, Slot::Priority(3), None),
     key("t", "tags", "tag mode on / off", theme::PEACH, Group::Edit, BOARD_AND_TAG, Slot::Priority(4), Some(Toggle::Tag)),
     key("s", "subtask", "add subtask", theme::LAVENDER, Group::Edit, BOARD, Slot::Priority(7), None),
+    key("S", "set parent", "make the todo, or all marked todos, a subtask of another todo: j/k to the parent, enter", theme::LAVENDER, Group::Edit, BOARD, Slot::Priority(11), None),
+    key("m", "mark", "mark / unmark the todo and step down; J/K and S then act on all marked todos (esc clears the marks)", theme::LAVENDER, Group::Edit, BOARD, Slot::Priority(11), None),
     key("d", "delete", "delete (asks to confirm)", theme::RED, Group::Edit, BOARD, Slot::Priority(8), None),
     key("a", "almost", "almost done [/]", theme::YELLOW, Group::Edit, BOARD, Slot::Priority(9), None),
     key("N", "new category", "new category (global board only)", theme::GREEN, Group::Edit, BOARD, Slot::HelpOnly, None),
@@ -92,17 +100,20 @@ const TODO_KEYS: &[KeyHint] = &[
     key("esc", "cancel", "new / subtask / edit / due / category: cancel", theme::PEACH, Group::Edit, TEXT_ENTRY, Slot::Priority(2), None),
     key("\u{2190}/\u{2192}", "cursor", "text input: move the cursor", theme::TEXT, Group::Edit, TEXT_ENTRY, Slot::Priority(3), None),
     key("bksp", "delete", "text input: delete the char before the cursor", theme::TEXT, Group::Edit, TEXT_ENTRY, Slot::Priority(4), None),
+    key("enter", "choose", "set parent: this todo is the parent", theme::GREEN, Group::Edit, PICKING, Slot::Priority(1), None),
+    key("esc", "cancel", "set parent: cancel, nothing moves", theme::PEACH, Group::Edit, PICKING, Slot::Priority(2), None),
+    key("j/k", "next", "set parent: next / previous todo that can be the parent (h/l fold and unfold)", theme::TEXT, Group::Edit, PICKING, Slot::Priority(3), None),
     key("/", "filter", "filter: fuzzy text + #tagname (reopens the active one to add to it; esc clears)", theme::SAPPHIRE, Group::Filter, BOARD_AND_TAG, Slot::Priority(6), Some(Toggle::Filter)),
     key("enter", "keep", "filter: keep the filter, back to the list", theme::GREEN, Group::Filter, FILTERING, Slot::Priority(1), None),
     key("esc", "clear", "filter: clear it and close", theme::PEACH, Group::Filter, FILTERING, Slot::Priority(2), None),
     key("\u{2190}/\u{2192}", "cursor", "filter: move the cursor", theme::TEXT, Group::Filter, FILTERING, Slot::Priority(3), None),
     key("bksp", "delete", "filter: delete the char before the cursor; at the start, clear the filter and close", theme::TEXT, Group::Filter, FILTERING, Slot::Priority(4), None),
-    key("esc", "clear", "clear the filter", theme::PEACH, Group::Filter, BOARD, Slot::HelpOnly, None),
+    key("esc", "clear", "clear the marks; with none, clear the filter", theme::PEACH, Group::Filter, BOARD, Slot::HelpOnly, None),
     key("click bar", "filter", "click the filter bar to filter, a dot to filter by that tag", theme::SAPPHIRE, Group::Filter, BOARD, Slot::HelpOnly, None),
     key("f", "focus", "focus the current section (again to leave)", theme::GREEN, Group::View, BOARD, Slot::Priority(5), Some(Toggle::Focus)),
     key("v", "view all", "expand all / collapse all", theme::SAPPHIRE, Group::View, BOARD, Slot::Priority(10), Some(Toggle::ExpandAll)),
     key("R", "reload", "reload the board from disk, saving unsaved edits first (it also reloads by itself, within 2 s of idle, when a shown TODO.md changes, unless it has unsaved edits here)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
-    key("S", "sync", "sync the vault now, as quitting does: save edits, commit, pull, push (in the background; the header shows syncing, then the result, and the board reloads if a shown TODO.md changed)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
+    key("r", "resync", "sync the vault now, as quitting does: save edits, commit, pull, push (in the background; the header shows syncing, then the result, and the board reloads if a shown TODO.md changed)", theme::SAPPHIRE, Group::View, BOARD, Slot::HelpOnly, None),
     // The pane keys; in the footer only while the preview is open, see
     // `todo_keys`.
     key(PREVIEW_KEY, "preview", "show / hide the preview of the selected todo's TODO.md (open at start from 120 columns)", theme::LAVENDER, Group::View, BOARD, Slot::HelpOnly, None),
@@ -128,6 +139,7 @@ struct InputFlags {
     search_mode: bool,
     edit_mode: bool,
     subtask_mode: bool,
+    picking_parent: bool,
     category_mode: bool,
     input_mode: bool,
     vim_active: bool,
@@ -152,6 +164,8 @@ impl InputFlags {
             Mode::NewItem
         } else if self.subtask_mode {
             Mode::AddSubtask
+        } else if self.picking_parent {
+            Mode::PickParent
         } else if self.edit_mode {
             Mode::EditText
         } else if self.vim_active {
@@ -290,7 +304,7 @@ pub fn run_board(
     config: &Config,
 ) -> Result<BoardOutcome> {
     let prose_sources = detect_prose_sources(&items);
-    // The in-session sync (`g`). It is waited for only after the TUI has
+    // The in-session sync (`r`). It is waited for only after the TUI has
     // left, on every path out, so a hung network never freezes raw mode.
     let mut vault_sync = VaultSync::new(config.notez_root_path(), ctx.sync);
     let mut terminal = super::enter().context("failed to enter TUI")?;
@@ -398,10 +412,14 @@ fn footer_warning(session: Option<&str>, prose_sections: &[String]) -> Option<St
     }
 }
 
-/// `Esc` in browse mode: clear the filter if there is one, otherwise do
-/// nothing. `Esc` never quits; `q` and `:q` are the ways out.
-fn browse_escape(search_buffer: &mut String) {
-    search_buffer.clear();
+/// `Esc` in browse mode: clear the marks if there are any, otherwise the
+/// filter. `Esc` never quits; `q` and `:q` are the ways out.
+fn browse_escape(marks: &mut BTreeSet<usize>, search_buffer: &mut String) {
+    if marks.is_empty() {
+        search_buffer.clear();
+    } else {
+        marks.clear();
+    }
 }
 
 /// Filter-aware visible indices: collapse-aware order, then the filter's
@@ -1354,6 +1372,7 @@ fn probe_allowed(flags: &InputFlags, help_open: bool, dragging: bool) -> bool {
         search_mode,
         edit_mode,
         subtask_mode,
+        picking_parent,
         category_mode,
         input_mode,
         vim_active,
@@ -1365,6 +1384,7 @@ fn probe_allowed(flags: &InputFlags, help_open: bool, dragging: bool) -> bool {
         || search_mode
         || edit_mode
         || subtask_mode
+        || picking_parent
         || category_mode
         || input_mode
         || vim_active
@@ -1750,6 +1770,10 @@ fn event_loop(
     let mut due_mode = false;
     // Why Enter refused the popup's value, until the next key.
     let mut due_error: Option<String> = None;
+    // Rows marked with `m`, as indices: cleared by whatever else moves rows.
+    let mut marks: BTreeSet<usize> = BTreeSet::new();
+    // `S` is choosing a parent for these todos.
+    let mut parent_pick: Option<Vec<usize>> = None;
     let mut input_buffer = String::new();
     let mut flag_mode = false;
     let mut search_mode = false;
@@ -1825,6 +1849,7 @@ fn event_loop(
             || edit_mode
             || due_mode
             || subtask_mode
+            || parent_pick.is_some()
             || category_mode
             || input_mode
             || vim.active
@@ -1850,6 +1875,7 @@ fn event_loop(
                     search_mode,
                     edit_mode: edit_mode || due_mode,
                     subtask_mode,
+                    picking_parent: parent_pick.is_some(),
                     category_mode,
                     input_mode,
                     vim_active: vim.active,
@@ -1893,13 +1919,17 @@ fn event_loop(
                 visible_for_mouse = visible.clone();
 
                 // The list sits inside the frame's borders and padding.
-                let rows = board_rows_matching(
+                let mut rows = board_rows_matching(
                     &items,
                     &visible,
                     hover_flag,
                     list_rect.width.saturating_sub(4),
                     &search_buffer,
                 );
+                draw_marks(&mut rows, &visible, |idx| match &parent_pick {
+                    Some(roots) => roots.contains(&idx),
+                    None => marks.contains(&idx),
+                });
                 let no_matches = no_matches_row(&items, &visible, &search_buffer);
                 row_counts_for_mouse = rows.iter().map(|r| r.height() as u16).collect();
                 // One reading for the whole frame, so the copy flash's fade
@@ -2255,6 +2285,11 @@ fn event_loop(
                         spans.push(Span::styled(" ", Style::default()));
                     }
                     hint_line(spans)
+                } else if let Some(roots) = &parent_pick {
+                    hint_line(vec![Span::styled(
+                        format!(" parent for {} ", todos_label(roots.len())),
+                        theme::header(),
+                    )])
                 } else if input_mode || subtask_mode || edit_mode || due_mode || category_mode {
                     hint_line(Vec::new())
                 } else if vim.active {
@@ -2289,7 +2324,10 @@ fn event_loop(
                             let lead = warning_lead(&text, span_cols(&right), width);
                             footer::status_line(&keys, lead, false, mode, &toggles, right, width)
                         }
-                        None => footer::status_line(&keys, Vec::new(), true, mode, &toggles, right, width),
+                        None => {
+                            let lead = if marks.is_empty() { Vec::new() } else { marked_lead(marks.len()) };
+                            footer::status_line(&keys, lead, true, mode, &toggles, right, width)
+                        }
                     }
                 };
                 frame.render_widget(Paragraph::new(status), chunks[1]);
@@ -2336,6 +2374,7 @@ fn event_loop(
             search_mode,
             edit_mode: edit_mode || due_mode,
             subtask_mode,
+            picking_parent: parent_pick.is_some(),
             category_mode,
             input_mode,
             vim_active: vim.active,
@@ -2421,6 +2460,7 @@ fn event_loop(
                         prose_sources = detect_prose_sources(&items);
                         probe = probe_snapshot(&probe_paths(&items, todos_dir.as_deref()));
                         held.clear();
+                        marks.clear();
                         hover_flag = None;
                         preview_generation += 1;
                         if status_message.is_none() {
@@ -2440,7 +2480,7 @@ fn event_loop(
             yank_flash.clear();
         }
 
-        if quit_dialog.is_open() && matches!(ev, Event::Mouse(_)) {
+        if (quit_dialog.is_open() || parent_pick.is_some()) && matches!(ev, Event::Mouse(_)) {
             continue;
         }
 
@@ -2574,6 +2614,7 @@ fn event_loop(
                         if let (Some(start), Some(target)) = (drag_start, drag_target) {
                             if start != target && todo::can_drag(&items, start, target) {
                                 dirty.insert(items[start].source.clone());
+                                marks.clear();
                                 let new_start =
                                     todo::perform_drag_move(&mut items, start, target);
                                 let new_vis = compute_visible(&items, &search_buffer);
@@ -2667,6 +2708,7 @@ fn event_loop(
                 if ri < items.len() && !items[ri].is_header {
                     dirty.insert(items[ri].source.clone());
                     todo::remove_task(&mut items, ri);
+                    marks.clear();
                     let new_vis = compute_visible(&items, &search_buffer);
                     if vs >= new_vis.len() && !new_vis.is_empty() {
                         state.select(Some(new_vis.len() - 1));
@@ -2792,6 +2834,7 @@ fn event_loop(
                             vault_dirty.mark_stale();
                             let registry = ProjectRegistry::load().unwrap_or_default();
                             items = todo::load_board(config, &registry);
+                            marks.clear();
                             probe = probe_snapshot(&probe_paths(&items, todos_dir.as_deref()));
                             held.clear();
                             preview_generation += 1;
@@ -2844,6 +2887,7 @@ fn event_loop(
                             input_buffer.clone(),
                         );
                         dirty.insert(items[at].source.clone());
+                        marks.clear();
                         let new_vis = compute_visible(&items, &search_buffer);
                         if let Some(pos) = new_vis.iter().position(|&i| i == at) {
                             state.select(Some(pos));
@@ -2885,6 +2929,7 @@ fn event_loop(
                             input_buffer.clone(),
                         );
                         dirty.insert(items[at].source.clone());
+                        marks.clear();
                         items[ri].collapsed = false;
                         let new_vis = compute_visible(&items, &search_buffer);
                         if let Some(pos) = new_vis.iter().position(|&i| i == at) {
@@ -2941,6 +2986,24 @@ fn event_loop(
             continue;
         }
 
+        if let Some(roots) = &parent_pick {
+            let step = parent_pick_key(key.code, &mut items, &mut state, roots, &search_buffer);
+            match step {
+                ParentPick::Open => {}
+                ParentPick::Cancelled => {
+                    select_real(&items, &mut state, &search_buffer, roots[0]);
+                    parent_pick = None;
+                }
+                ParentPick::Nested(first) => {
+                    dirty.insert(items[first].source.clone());
+                    select_real(&items, &mut state, &search_buffer, first);
+                    marks.clear();
+                    parent_pick = None;
+                }
+            }
+            continue;
+        }
+
         match vim.handle_key(key) {
             VimKey::Command(cmd) if VimCommandMode::is_quit(&cmd) => {
                 if let Some(hold) =
@@ -2983,7 +3046,7 @@ fn event_loop(
             KeyCode::Char('q') => {
                 quit_dialog.press(key);
             }
-            KeyCode::Esc => browse_escape(&mut search_buffer),
+            KeyCode::Esc => browse_escape(&mut marks, &mut search_buffer),
 
             KeyCode::Char('j') | KeyCode::Down => {
                 if vis_sel + 1 < visible.len() {
@@ -3109,6 +3172,29 @@ fn event_loop(
                 }
             }
 
+            KeyCode::Char('S') => {
+                let roots = todo_arrange::action_roots(&items, &marks, real_idx);
+                match open_parent_pick(&items, &visible, &roots, vis_sel) {
+                    Ok(Some(pos)) => {
+                        state.select(Some(pos));
+                        parent_pick = Some(roots);
+                    }
+                    Ok(None) => {}
+                    Err(message) => status_message.set(Some(message.to_string())),
+                }
+            }
+
+            KeyCode::Char('m') => {
+                if items.get(real_idx).is_some_and(todo_arrange::is_todo) {
+                    if !marks.remove(&real_idx) {
+                        marks.insert(real_idx);
+                    }
+                    if let Some(&below) = visible.get(vis_sel + 1) {
+                        navigate(&mut items, &mut state, focus_active, real_idx, below, vis_sel + 1, &search_buffer);
+                    }
+                }
+            }
+
             KeyCode::Char('d') => {
                 if real_idx < items.len()
                     && !items[real_idx].is_header
@@ -3185,7 +3271,7 @@ fn event_loop(
                 cursor_pos = search_buffer.len();
             }
 
-            KeyCode::Char(footer::SYNC_KEY) => {
+            KeyCode::Char(SYNC_KEY) => {
                 let started = match vault_sync.refusal() {
                     Some(why) => Err(why.message().to_string()),
                     None => save_before_sync(&items, &mut dirty, &mut held, &mut probe, todo::save_todos_for)
@@ -3213,6 +3299,7 @@ fn event_loop(
                     prose_sources = detect_prose_sources(&items);
                     probe = probe_snapshot(&probe_paths(&items, todos_dir.as_deref()));
                     held.clear();
+                    marks.clear();
                     hover_flag = None;
                     preview_generation += 1;
                     status_message.flash("reloaded".to_string(), Instant::now());
@@ -3220,34 +3307,23 @@ fn event_loop(
                 Err(message) => status_message.set(Some(message)),
             },
 
-            KeyCode::Char('J') => {
-                if real_idx < items.len()
-                    && !items[real_idx].is_header
-                    && !items[real_idx].is_code_todo
-                {
-                    let new_idx = todo::move_task(&mut items, real_idx, false);
-                    if new_idx != real_idx {
-                        dirty.insert(items[new_idx].source.clone());
+            KeyCode::Char(c @ ('J' | 'K')) => {
+                let up = c == 'K';
+                let roots = todo_arrange::action_roots(&items, &marks, real_idx);
+                match todo_arrange::move_together(&mut items, &roots, up) {
+                    Ok(moved) => {
+                        if moved != roots {
+                            dirty.insert(items[moved[0]].source.clone());
+                        }
+                        if !marks.is_empty() {
+                            marks = moved.iter().copied().collect();
+                        }
+                        let leading = if up { moved.first() } else { moved.last() };
+                        if let Some(&idx) = leading {
+                            select_real(&items, &mut state, &search_buffer, idx);
+                        }
                     }
-                    let new_vis = compute_visible(&items, &search_buffer);
-                    if let Some(pos) = new_vis.iter().position(|&i| i == new_idx) {
-                        state.select(Some(pos));
-                    }
-                }
-            }
-            KeyCode::Char('K') => {
-                if real_idx < items.len()
-                    && !items[real_idx].is_header
-                    && !items[real_idx].is_code_todo
-                {
-                    let new_idx = todo::move_task(&mut items, real_idx, true);
-                    if new_idx != real_idx {
-                        dirty.insert(items[new_idx].source.clone());
-                    }
-                    let new_vis = compute_visible(&items, &search_buffer);
-                    if let Some(pos) = new_vis.iter().position(|&i| i == new_idx) {
-                        state.select(Some(pos));
-                    }
+                    Err(message) => status_message.set(Some(message.to_string())),
                 }
             }
 
@@ -3262,7 +3338,91 @@ fn event_loop(
     Ok(BoardOutcome { items, dirty })
 }
 
-/// Before `g`'s sync: write the dirty files through `save`, as quit would,
+/// Draw the todos for which `is_marked` holds as the tree browser draws its
+/// marked rows.
+fn draw_marks(rows: &mut [Text<'static>], visible: &[usize], is_marked: impl Fn(usize) -> bool) {
+    for (row, &idx) in rows.iter_mut().zip(visible) {
+        if is_marked(idx) {
+            if let Some(line) = row.lines.first_mut() {
+                *line = mark_row(std::mem::take(line));
+            }
+        }
+    }
+}
+
+fn todos_label(count: usize) -> String {
+    if count == 1 { "1 todo".to_string() } else { format!("{count} todos") }
+}
+
+/// Put the cursor on row `real_idx` of `items`, if it is shown.
+fn select_real(items: &[Task], state: &mut ListState, search_buffer: &str, real_idx: usize) {
+    if let Some(pos) = compute_visible(items, search_buffer).iter().position(|&i| i == real_idx) {
+        state.select(Some(pos));
+    }
+}
+
+/// `S`: where the cursor starts when choosing a parent for `roots`, the
+/// nearest fitting row above, else below. `None` with nothing to move.
+fn open_parent_pick(
+    items: &[Task],
+    visible: &[usize],
+    roots: &[usize],
+    from: usize,
+) -> std::result::Result<Option<usize>, &'static str> {
+    if roots.is_empty() {
+        return Ok(None);
+    }
+    if !todo_arrange::same_file(items, roots) {
+        return Err(todo_arrange::DIFFERENT_FILES);
+    }
+    [true, false]
+        .into_iter()
+        .find_map(|up| todo_arrange::next_parent(items, visible, roots, from, up))
+        .or_else(|| visible.get(from).filter(|&&i| todo_arrange::can_nest(items, roots, i)).map(|_| from))
+        .map(Some)
+        .ok_or(todo_arrange::NO_PARENT)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ParentPick {
+    Open,
+    Cancelled,
+    /// The first moved todo's new index.
+    Nested(usize),
+}
+
+/// A key while `S` chooses the parent of `roots`.
+fn parent_pick_key(
+    code: KeyCode,
+    items: &mut Vec<Task>,
+    state: &mut ListState,
+    roots: &[usize],
+    search_buffer: &str,
+) -> ParentPick {
+    let visible = compute_visible(items, search_buffer);
+    let pos = state.selected().unwrap_or(0);
+    let Some(&cursor) = visible.get(pos) else { return ParentPick::Cancelled };
+    match code {
+        KeyCode::Esc => return ParentPick::Cancelled,
+        KeyCode::Enter if todo_arrange::can_nest(items, roots, cursor) => {
+            return ParentPick::Nested(todo_arrange::nest(items, roots, cursor));
+        }
+        KeyCode::Char('j' | 'k') | KeyCode::Down | KeyCode::Up => {
+            let up = matches!(code, KeyCode::Char('k') | KeyCode::Up);
+            if let Some(next) = todo_arrange::next_parent(items, &visible, roots, pos, up) {
+                state.select(Some(next));
+            }
+        }
+        KeyCode::Char('l') | KeyCode::Right => items[cursor].collapsed = false,
+        KeyCode::Char('h') | KeyCode::Left if items[cursor].has_subtasks => {
+            items[cursor].collapsed = true;
+        }
+        _ => {}
+    }
+    ParentPick::Open
+}
+
+/// Before `r`'s sync: write the dirty files through `save`, as quit would,
 /// so the sync commits them. Then `dirty` and `held` clear and the saved
 /// files' new times go into the probe's reading `probe`, so the save does
 /// not read as an outside change. A failed save changes nothing and
@@ -3373,9 +3533,13 @@ mod tests {
     #[test]
     fn esc_clears_the_filter_and_otherwise_does_nothing() {
         let mut search = "abc".to_string();
-        browse_escape(&mut search);
+        let mut marks = BTreeSet::from([1]);
+        browse_escape(&mut marks, &mut search);
+        assert!(marks.is_empty());
+        assert_eq!(search, "abc", "marks go first, the filter stays");
+        browse_escape(&mut marks, &mut search);
         assert!(search.is_empty());
-        browse_escape(&mut search);
+        browse_escape(&mut marks, &mut search);
         assert!(search.is_empty(), "with no filter Esc changes nothing and never quits");
     }
 
@@ -3850,6 +4014,7 @@ mod tests {
         assert_eq!(InputFlags { vim_active: true, ..focus }.footer_mode(), Mode::VimCommand);
         assert_eq!(InputFlags { edit_mode: true, ..focus }.footer_mode(), Mode::EditText);
         assert_eq!(InputFlags { subtask_mode: true, ..focus }.footer_mode(), Mode::AddSubtask);
+        assert_eq!(InputFlags { picking_parent: true, ..focus }.footer_mode(), Mode::PickParent);
         assert_eq!(InputFlags { input_mode: true, ..focus }.footer_mode(), Mode::NewItem);
         assert_eq!(InputFlags { category_mode: true, ..focus }.footer_mode(), Mode::NewCategory);
         assert_eq!(InputFlags { search_mode: true, ..focus }.footer_mode(), Mode::Filter);
@@ -3861,6 +4026,7 @@ mod tests {
             search_mode: true,
             edit_mode: true,
             subtask_mode: true,
+            picking_parent: true,
             category_mode: true,
             input_mode: true,
             vim_active: true,
@@ -3923,7 +4089,7 @@ mod tests {
     #[test]
     fn footer_hints_follow_the_mode() {
         let normal = footer_keys(Mode::Normal, &[], 200);
-        assert_eq!(normal, vec!["x", "n", "e", "t", "s", "d", "a", "/", "f", "v", "?"]);
+        assert_eq!(normal, vec!["x", "n", "e", "t", "s", "S", "m", "d", "a", "/", "f", "v", "?"]);
         assert_eq!(footer_keys(Mode::Focus, &[], 200), normal);
         assert!(quit_shown(Mode::Normal) && quit_shown(Mode::Focus));
 
@@ -3932,6 +4098,7 @@ mod tests {
         for mode in [Mode::NewItem, Mode::NewCategory, Mode::AddSubtask, Mode::EditText] {
             assert_eq!(footer_keys(mode, &[], 200), vec!["enter", "esc", "\u{2190}/\u{2192}", "bksp"], "{mode:?}");
         }
+        assert_eq!(footer_keys(Mode::PickParent, &[], 200), vec!["enter", "esc", "j/k"]);
         assert_eq!(footer_keys(Mode::VimCommand, &[], 200), vec!["enter", "esc", "bksp"]);
         assert_eq!(footer_keys(Mode::ConfirmDelete, &[], 200), vec!["y", "n"]);
         // `q` and `?` are typed text or swallowed outside the board modes.
@@ -4608,6 +4775,7 @@ mod tests {
             InputFlags { search_mode: true, ..none },
             InputFlags { edit_mode: true, ..none },
             InputFlags { subtask_mode: true, ..none },
+            InputFlags { picking_parent: true, ..none },
             InputFlags { category_mode: true, ..none },
             InputFlags { input_mode: true, ..none },
             InputFlags { vim_active: true, ..none },
@@ -4857,9 +5025,9 @@ mod tests {
     }
 
     #[test]
-    fn sync_key_is_shift_s_listed_once_for_the_board_and_in_its_help() {
-        assert_eq!(footer::SYNC_KEY, 'S');
-        let sync = footer::SYNC_KEY.to_string();
+    fn sync_key_is_r_listed_once_for_the_board_and_in_its_help() {
+        assert_eq!(SYNC_KEY, 'r');
+        let sync = SYNC_KEY.to_string();
         let rows: Vec<usize> = (0..TODO_KEYS.len()).filter(|&i| TODO_KEYS[i].key == sync).collect();
         assert_eq!(rows.len(), 1);
         let s = &TODO_KEYS[rows[0]];
@@ -4867,6 +5035,39 @@ mod tests {
         assert!(s.help.starts_with("sync the vault now"), "{}", s.help);
         assert!(help::rows(TODO_KEYS).contains(&help::Row::Key(rows[0])));
         assert!(!TODO_KEYS.iter().any(|k| k.key == "g"), "g is unbound");
+    }
+
+    #[test]
+    fn choosing_a_parent_steps_over_unfit_rows_and_nests_on_enter() {
+        let mut items = nested_board();
+        let visible = compute_visible(&items, "");
+        let mut state = ListState::default();
+        let roots = [5];
+        let start = open_parent_pick(&items, &visible, &roots, 5).unwrap();
+        assert_eq!(start, Some(3), "over the grandchild, which is too deep");
+        state.select(start);
+        let press = |code, items: &mut Vec<Task>, state: &mut ListState| {
+            parent_pick_key(code, items, state, &roots, "")
+        };
+        assert_eq!(press(KeyCode::Char('x'), &mut items, &mut state), ParentPick::Open);
+        assert_eq!(press(KeyCode::Char('k'), &mut items, &mut state), ParentPick::Open);
+        assert_eq!(state.selected(), Some(2));
+        assert_eq!(press(KeyCode::Enter, &mut items, &mut state), ParentPick::Nested(3));
+        assert_eq!((items[3].text.as_str(), items[3].depth), ("last", 2));
+        assert_eq!(items[2].state, CheckState::Unchecked, "a done parent reopens");
+    }
+
+    #[test]
+    fn esc_while_choosing_a_parent_changes_nothing() {
+        let mut items = nested_board();
+        let before: Vec<_> = items.iter().map(|t| (t.text.clone(), t.depth)).collect();
+        let mut state = ListState::default();
+        state.select(Some(1));
+        assert_eq!(parent_pick_key(KeyCode::Esc, &mut items, &mut state, &[5], ""), ParentPick::Cancelled);
+        assert_eq!(items.iter().map(|t| (t.text.clone(), t.depth)).collect::<Vec<_>>(), before);
+        let visible = compute_visible(&items, "");
+        assert_eq!(open_parent_pick(&items, &visible, &[1], 1), Err(todo_arrange::NO_PARENT));
+        assert_eq!(open_parent_pick(&items, &visible, &[], 0), Ok(None));
     }
 
     #[test]
@@ -5272,7 +5473,7 @@ mod tests {
         let open = todo_keys(true, Pane::List);
         assert_eq!(
             shown(&open),
-            vec!["x", "n", "e", "t", "s", "d", "a", "/", "f", "v", "p", "1/2", "tab", "</>", "=", "?"]
+            vec!["x", "n", "e", "t", "s", "S", "m", "d", "a", "/", "f", "v", "p", "1/2", "tab", "</>", "=", "?"]
         );
         // The pane keys drop first.
         assert_eq!(shown_at(&open, 80), shown_at(TODO_KEYS, 80));

@@ -37,6 +37,18 @@ done. It works on todos without subtasks, because a parent's state follows its
 subtasks. Saves rewrite only the files you actually edited, and the
 footer warns if a `TODO.md` contains non-todo text a save would drop.
 
+**Moving todos in todoz.** `J` and `K` move the selected todo down and up
+among its siblings, with its subtasks. `m` marks a todo and steps to the
+next row; the footer counts the marks. With marks, `J` and `K` move all
+marked todos together. Marked todos with others between them first close up
+into one run, in the order they had. They must have the same parent.
+`S` makes the todo, or all marked todos, a subtask of another todo. `j` and
+`k` step through the todos that can be the parent, `h` and `l` fold and
+unfold, `Enter` chooses and `Esc` cancels. The parent can be a main todo or
+a subtask in the same section. Subtasks go two levels deep, so a todo whose
+own subtasks would go deeper cannot move there. `Esc` clears the marks. A
+reload, a mouse drag, a new todo or a delete also clears them.
+
 **Due dates in todoz.** `D` on a todo opens a small popup centred over the
 board pane holding its current due date: `2026-10-20` sets that date, `+3d`
 today plus three days, `+1w` today plus a week, `+2m` two months on and `+1y`
@@ -387,7 +399,7 @@ it on a short terminal.
 
 **Filter and scope.** `/` filters the tree and the todo board. With a
 filter active, `/` reopens it with the cursor at the end, so you can add to
-it; Esc clears it. Its text
+it; Esc clears it (marks first, if there are any). Its text
 words match fuzzily, as a case-insensitive subsequence (`flz` finds
 `fleetz`), and the matched characters are lit in each row; several words
 must all match. `#tag` words filter by tag as before: several of them must
@@ -575,7 +587,7 @@ when you quit, or after the editor for `edit`), and skips the exit sync so
 nothing is pushed over it; resolve it with `notez sync`. `add`, `quick`, `log`,
 `logz` and `todo "item"` never pull, and `--no-sync` skips the pull too.
 
-**Sync in a session.** `S` in the tree or the todo board runs the exit sync
+**Sync in a session.** `S` in the tree, or `r` on the todo board, runs the exit sync
 now, without quitting: it first saves what quit would save (tag edits in the
 tree, unsaved board edits), then commits, pulls and pushes on a background
 thread, so the view stays usable. The header shows `syncing`, then the
@@ -583,11 +595,11 @@ result (`synced`, `offline` or `no upstream`, or `pull stopped` with git's
 first line in the footer). After `synced`, a short wave crosses the file
 list or the item list once, left to right; it never holds up a key. When
 the sync changed files the view reloads as with `R`, the cursor staying on its row; tags pulled from another machine
-show, and tags set while the sync ran are kept. `S` again while one runs
+show, and tags set while the sync ran are kept. The key again while one runs
 says `sync already running`, and quitting waits for it before the exit
-sync. `S` does nothing, with a one-line reason, when the opening pull
+sync. The key does nothing, with a one-line reason, when the opening pull
 stopped, with `--no-sync`, or when the vault is not a git repository or has
-no upstream. A sync that stops in the session can be retried with `S`; the
+no upstream. A sync that stops in the session can be retried with the same key; the
 exit sync then stops at the same pull and says so, as it does after a
 conflict. There is no periodic background sync.
 
@@ -595,13 +607,13 @@ conflict. There is no periodic background sync.
 the panes: the view and its path on the left; on the right the vault's
 sync state from that opening pull (`synced`, `offline`, `no upstream`,
 `pull stopped` or `sync off` with `--no-sync`; `syncing` and then the
-new result after `S`), the number of uncommitted
+new result after a sync you start), the number of uncommitted
 vault files (`3 uncommitted`, or `clean`), and the note count in the tree
 or the open and done counts on the board. Nothing in it reaches the
 network: the uncommitted count is a local `git status`, taken again only
 after something changes files (editing, creating, renaming, deleting or
 moving a note, a reload and a sync), not on every key, and never while a
-sync runs. Tags and board checks are saved when you quit or press `S`, so
+sync runs. Tags and board checks are saved when you quit or start a sync, so
 they show in the count from the next session or sync. A
 vault that is not a git repository shows no sync state and no count. On a
 narrow terminal the header drops the path first, then the counts, the

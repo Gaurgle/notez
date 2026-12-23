@@ -16,8 +16,8 @@ use ratatui::text::{Line, Span};
 
 use super::theme;
 
-/// The key that starts the in-session vault sync in the tree and on the
-/// todo board, the same key as in pinz.
+/// The key that starts the in-session vault sync in the tree, the same key
+/// as in pinz. The todo board uses `r`, since its `S` sets a parent.
 pub const SYNC_KEY: char = 'S';
 
 /// The input state a view is in. A key lists the modes in which it applies.
@@ -37,6 +37,8 @@ pub enum Mode {
     NewItem,
     NewCategory,
     AddSubtask,
+    /// Choosing the todo that becomes the parent.
+    PickParent,
     EditText,
     ConfirmDelete,
     /// Typing the destination folder of a move.

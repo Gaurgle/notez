@@ -67,6 +67,7 @@ Largest file: `todo/mod.rs`, 947 lines (629 non-test). 205 unit tests.
 | `tui/edit_panes.rs` | 750 (395) | `EditPanes`: geometry and focus of the three panes while the editor is open (tree, editor, preview), two draggable borders. Pure state; reuses the constants of `panes` |
 | `tui/tree/` | 19 files, 21,377 lines total; `render` 2,866 (865 non-test), `input` 2,411 (1,941), `move_prompt` 2,028 (703), `preview` 1,768 (633), `bulk` 1,668 (664), `delete` 1,616 (438), `model` 1,593 (684), `editor` 1,580 (918), `inspector` 707 (425), `test_support` 697, `editing` 389 (157), `editor/keys` 326 (152) | the browser: `Forest` of `TreeNode`s built from `SectionSpec`s, one event loop in `input.rs` (lines 46 to 1819, 1,774 lines) |
 | `tui/todo.rs` | 5,439 lines, 3,287 non-test, one file | the todo board: `run_board`, one `event_loop` (lines 1720 to 3232, 1,513 lines) |
+| `tui/todo_arrange.rs` | 304 (144) | the board's moves on marked todos: `move_together` (`J`/`K`), `can_nest` and `nest` (`S`). Pure functions of the board. Used by `tui/todo.rs` only |
 | `tui/todo_card.rs`, `tui/preview_motion.rs` | 977 (598), 545 (341) | the board's preview pane: `Card` draws one `TODO.md` from the board's rows with rolled-up `Progress`; `PreviewMotion` times the glide, the reveal and the bar tweens. Used by `tui/todo.rs` only |
 
 Inside `tui/tree/`, added since 2026-11-08 (owner commits `aa41e86`,
